@@ -21,3 +21,9 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "fs", 
 
 [dev-dependencies]
 resvg = "=0.45.1"
+
+# gpui 0.2.2 pulls in xattr 0.2.3 on Linux, which uses `libc::ENOATTR`; libc
+# 0.2.190 removed that constant, so newer libc breaks the Linux build. Remove
+# this pin once gpui depends on a newer xattr.
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "=0.2.189"

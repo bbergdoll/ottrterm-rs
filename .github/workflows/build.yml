@@ -34,8 +34,8 @@ jobs:
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev \
             libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev \
             libasound2-dev libssl-dev libzstd-dev
-      - run: cargo test --release
-      - run: cargo build --release
+      - run: cargo test --release --locked
+      - run: cargo build --release --locked
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
