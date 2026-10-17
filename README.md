@@ -41,6 +41,10 @@ that login is used.
 cargo run --release
 ```
 
+On macOS, `scripts/bundle-macos.sh` builds a signed `target/release/bundle/OttrTerm.app`.
+It signs with your first code-signing identity; set `SIGN_IDENTITY` to choose one, or
+`SIGN_IDENTITY=-` for an ad-hoc signature.
+
 ### End-to-end tests
 
 `cargo test` always runs the unit tests. The SSH/SFTP end-to-end tests also run when
