@@ -1,8 +1,8 @@
 //! End-to-end tests against a real SSH server. Skipped unless these are set:
 //!
-//! - `CROSSTERM_TEST_ADDR`  host:port, e.g. `127.0.0.1:2222`
-//! - `CROSSTERM_TEST_USER`  login name
-//! - `CROSSTERM_TEST_KEY`   path to an unencrypted private key authorized for that user
+//! - `OTTRTERM_TEST_ADDR`  host:port, e.g. `127.0.0.1:2222`
+//! - `OTTRTERM_TEST_USER`  login name
+//! - `OTTRTERM_TEST_KEY`   path to an unencrypted private key authorized for that user
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -29,19 +29,19 @@ struct Env {
 }
 
 fn env() -> Option<Env> {
-    let addr = std::env::var("CROSSTERM_TEST_ADDR").ok()?;
+    let addr = std::env::var("OTTRTERM_TEST_ADDR").ok()?;
     let (host, port) = addr.rsplit_once(':')?;
     Some(Env {
         host: host.to_string(),
         port: port.parse().ok()?,
-        user: std::env::var("CROSSTERM_TEST_USER").ok()?,
-        key: std::env::var("CROSSTERM_TEST_KEY").ok()?.into(),
+        user: std::env::var("OTTRTERM_TEST_USER").ok()?,
+        key: std::env::var("OTTRTERM_TEST_KEY").ok()?.into(),
     })
 }
 
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir()
-        .join("crossterm-e2e")
+        .join("ottrterm-e2e")
         .join(format!("{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -117,7 +117,7 @@ fn screen_text(term: &Term<VoidListener>) -> String {
 #[test]
 fn shell_sftp_and_host_keys() {
     let Some(env) = env() else {
-        eprintln!("CROSSTERM_TEST_* not set; skipping end-to-end test");
+        eprintln!("OTTRTERM_TEST_* not set; skipping end-to-end test");
         return;
     };
     ssh::runtime().block_on(async move {
@@ -155,7 +155,7 @@ fn shell_sftp_and_host_keys() {
 
         // --- SFTP on the same connection.
         let home = sftp::home(sftp.clone()).await.unwrap();
-        let remote_root = sftp::join(&home, &format!("crossterm-e2e-{}", std::process::id()));
+        let remote_root = sftp::join(&home, &format!("ottrterm-e2e-{}", std::process::id()));
         sftp::mkdir(sftp.clone(), remote_root.clone()).await.unwrap();
 
         // Upload a folder tree.
@@ -291,7 +291,7 @@ fn wrong_password_reports_auth_failed() {
     ssh::runtime().block_on(async move {
         let dir = scratch("auth");
         let mut p = params(&env, dir.join("known_hosts"));
-        p.username = "crossterm-no-such-user".into();
+        p.username = "ottrterm-no-such-user".into();
         p.password = Some("wrong".into());
         let conn = ssh::connect(p);
         loop {
@@ -300,7 +300,7 @@ fn wrong_password_reports_auth_failed() {
                     let _ = reply.send(true);
                 }
                 SshEvent::AuthFailed(msg) => {
-                    assert!(msg.contains("crossterm-no-such-user"), "{msg}");
+                    assert!(msg.contains("ottrterm-no-such-user"), "{msg}");
                     break;
                 }
                 SshEvent::Closed(err) => panic!("expected AuthFailed, got Closed({err:?})"),
@@ -312,20 +312,20 @@ fn wrong_password_reports_auth_failed() {
 }
 
 /// Saving a password goes to the OS credential store and is used on the next
-/// login. Needs, in addition to `CROSSTERM_TEST_ADDR`:
+/// login. Needs, in addition to `OTTRTERM_TEST_ADDR`:
 ///
-/// - `CROSSTERM_TEST_PW_USER`  a user that logs in with a password
-/// - `CROSSTERM_TEST_PW`       that user's password
+/// - `OTTRTERM_TEST_PW_USER`  a user that logs in with a password
+/// - `OTTRTERM_TEST_PW`       that user's password
 ///
 /// It creates (and always removes) one real entry in the credential store.
 #[test]
 fn saved_password_in_credential_store() {
     let (Some(env), Ok(user), Ok(password)) = (
         env(),
-        std::env::var("CROSSTERM_TEST_PW_USER"),
-        std::env::var("CROSSTERM_TEST_PW"),
+        std::env::var("OTTRTERM_TEST_PW_USER"),
+        std::env::var("OTTRTERM_TEST_PW"),
     ) else {
-        eprintln!("CROSSTERM_TEST_PW_* not set; skipping credential store test");
+        eprintln!("OTTRTERM_TEST_PW_* not set; skipping credential store test");
         return;
     };
     let account = crate::secrets::account(&user, &env.host, env.port);

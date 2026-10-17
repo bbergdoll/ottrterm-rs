@@ -15,7 +15,7 @@ macro_rules! icons {
 
 icons!(
     "arrow-up", "home", "refresh", "folder-plus", "upload", "folder-up", "download", "pencil",
-    "rename", "trash", "copy", "eye", "eye-off",
+    "rename", "trash", "copy", "eye", "eye-off", "plus", "plug", "key-off", "terminal",
 );
 
 pub struct Assets;
@@ -68,12 +68,12 @@ mod tests {
         }
     }
 
-    /// Writes every icon side by side to `$CROSSTERM_ICON_SHEET` for a visual check.
+    /// Writes every icon side by side to `$OTTRTERM_ICON_SHEET` for a visual check.
     #[test]
     #[ignore]
     fn icon_sheet() {
         use resvg::{tiny_skia, usvg};
-        let out = std::env::var("CROSSTERM_ICON_SHEET").expect("set CROSSTERM_ICON_SHEET");
+        let out = std::env::var("OTTRTERM_ICON_SHEET").expect("set OTTRTERM_ICON_SHEET");
         let cell = 64u32;
         let mut sheet = tiny_skia::Pixmap::new(cell * ICONS.len() as u32, cell).unwrap();
         sheet.fill(tiny_skia::Color::from_rgba8(0x25, 0x27, 0x2b, 255));

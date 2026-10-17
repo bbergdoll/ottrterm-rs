@@ -17,7 +17,7 @@ use crate::ssh::ConnectParams;
 use crate::terminal::{ConnState, TerminalView};
 use crate::text_field::{TextField, TextFieldEvent};
 use crate::theme::{self, color};
-use crate::widgets::{button, tool_button};
+use crate::widgets::{button, icon_button, icon_image, toolbar_separator};
 
 const SIDEBAR_WIDTH: f32 = 340.;
 
@@ -464,6 +464,7 @@ Its saved password, if any, is also removed from the {}.",
 
     fn render_sessions(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let selected = self.selected_session;
+        let has_selection = selected.is_some_and(|i| i < self.store.sessions.len());
         div()
             .flex_1()
             .flex()
@@ -473,36 +474,55 @@ Its saved password, if any, is also removed from the {}.",
             .child(
                 div()
                     .flex()
-                    .gap_0p5()
+                    .items_center()
                     .px_1()
                     .pb_1()
-                    .child(tool_button("sess-new", "New").on_click(cx.listener(|this, _, window, cx| {
-                        this.open_session_form(None, SessionConfig { port: 22, ..Default::default() }, window, cx)
-                    })))
-                    .child(tool_button("sess-connect", "Connect").on_click(cx.listener(|this, _, window, cx| {
-                        if let Some(session) = this.selected_session.and_then(|i| this.store.sessions.get(i)) {
-                            this.open_connection(session.clone(), None, window, cx);
-                        }
-                    })))
-                    .child(tool_button("sess-edit", "Edit").on_click(cx.listener(|this, _, window, cx| {
-                        if let Some(i) = this.selected_session
-                            && let Some(session) = this.store.sessions.get(i).cloned()
-                        {
-                            this.open_session_form(Some(i), session, window, cx);
-                        }
-                    })))
-                    .child(tool_button("sess-delete", "Delete").on_click(cx.listener(|this, _, window, cx| {
-                        if let Some(i) = this.selected_session {
-                            this.delete_session(i, window, cx);
-                        }
-                    })))
-                    .child(tool_button("sess-forget", "Forget password").on_click(cx.listener(
-                        |this, _, window, cx| {
+                    .child(icon_button("sess-new", "plus", "New session", true).on_click(
+                        cx.listener(|this, _, window, cx| {
+                            this.open_session_form(None, SessionConfig { port: 22, ..Default::default() }, window, cx)
+                        }),
+                    ))
+                    .child(toolbar_separator())
+                    .child(icon_button("sess-connect", "plug", "Connect", has_selection).on_click(
+                        cx.listener(|this, _, window, cx| {
+                            if let Some(session) = this.selected_session.and_then(|i| this.store.sessions.get(i)) {
+                                this.open_connection(session.clone(), None, window, cx);
+                            }
+                        }),
+                    ))
+                    .child(icon_button("sess-edit", "pencil", "Edit session", has_selection).on_click(
+                        cx.listener(|this, _, window, cx| {
+                            if let Some(i) = this.selected_session
+                                && let Some(session) = this.store.sessions.get(i).cloned()
+                            {
+                                this.open_session_form(Some(i), session, window, cx);
+                            }
+                        }),
+                    ))
+                    .child(icon_button("sess-duplicate", "copy", "Duplicate session", has_selection).on_click(
+                        cx.listener(|this, _, window, cx| {
+                            if let Some(mut session) =
+                                this.selected_session.and_then(|i| this.store.sessions.get(i)).cloned()
+                            {
+                                session.name = format!("{} (copy)", session.display_name());
+                                this.open_session_form(None, session, window, cx);
+                            }
+                        }),
+                    ))
+                    .child(icon_button("sess-forget", "key-off", "Forget saved password", has_selection).on_click(
+                        cx.listener(|this, _, window, cx| {
                             if let Some(i) = this.selected_session {
                                 this.forget_password(i, window, cx);
                             }
-                        },
-                    ))),
+                        }),
+                    ))
+                    .child(icon_button("sess-delete", "trash", "Delete session", has_selection).on_click(
+                        cx.listener(|this, _, window, cx| {
+                            if let Some(i) = this.selected_session {
+                                this.delete_session(i, window, cx);
+                            }
+                        }),
+                    )),
             )
             .child(
                 div()
@@ -527,16 +547,24 @@ Its saved password, if any, is also removed from the {}.",
                             .px_3()
                             .py_1p5()
                             .flex()
-                            .flex_col()
+                            .items_center()
+                            .gap_2()
                             .cursor_pointer()
                             .when(is_selected, |d| d.bg(color(theme::SELECTED_BG)))
                             .when(!is_selected, |d| d.hover(|s| s.bg(color(theme::HOVER_BG))))
-                            .child(div().text_sm().child(session.display_name()))
+                            .child(icon_image("terminal", 16., theme::ACCENT))
                             .child(
                                 div()
-                                    .text_xs()
-                                    .text_color(color(theme::TEXT_MUTED))
-                                    .child(session.target()),
+                                    .flex()
+                                    .flex_col()
+                                    .min_w_0()
+                                    .child(div().text_sm().child(session.display_name()))
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(color(theme::TEXT_MUTED))
+                                            .child(session.target()),
+                                    ),
                             )
                             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                                 this.selected_session = Some(i);
@@ -651,10 +679,10 @@ Its saved password, if any, is also removed from the {}.",
                     .px_3()
                     .flex()
                     .items_center()
-                    .text_color(color(theme::TEXT_MUTED))
                     .cursor_pointer()
-                    .hover(|s| s.text_color(color(theme::TEXT)))
-                    .child("+")
+                    .hover(|s| s.bg(color(theme::HOVER_BG)))
+                    .child(icon_image("plus", 14., theme::TEXT_MUTED))
+                    .tooltip(|_, cx| crate::widgets::tooltip("New session".into(), cx))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_session_form(None, SessionConfig { port: 22, ..Default::default() }, window, cx)
                     })),
@@ -670,7 +698,7 @@ Its saved password, if any, is also removed from the {}.",
             .justify_center()
             .gap_4()
             .bg(color(theme::TERM_BG))
-            .child(div().text_2xl().font_weight(gpui::FontWeight::SEMIBOLD).child("CrossTerm"))
+            .child(div().text_2xl().font_weight(gpui::FontWeight::SEMIBOLD).child("OttrTerm"))
             .child(
                 div()
                     .text_sm()

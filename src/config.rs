@@ -65,7 +65,7 @@ pub struct Store {
 }
 
 fn config_dir() -> Option<PathBuf> {
-    directories::ProjectDirs::from("dev", "CrossTerm", "CrossTerm")
+    directories::ProjectDirs::from("dev", "OttrTerm", "OttrTerm")
         .map(|dirs| dirs.config_dir().to_path_buf())
 }
 
@@ -73,11 +73,34 @@ fn store_path() -> Option<PathBuf> {
     config_dir().map(|d| d.join("sessions.json"))
 }
 
+/// Where sessions were kept before the project was renamed from CrossTerm.
+fn legacy_store_path() -> Option<PathBuf> {
+    directories::ProjectDirs::from("dev", "CrossTerm", "CrossTerm")
+        .map(|dirs| dirs.config_dir().join("sessions.json"))
+}
+
+/// Copies sessions saved under the old name, once. The old file is left in place.
+fn migrate_legacy(path: &std::path::Path, legacy: Option<PathBuf>) {
+    let Some(legacy) = legacy.filter(|l| l.exists()) else { return };
+    if path.exists() {
+        return;
+    }
+    let copied = path
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::copy(&legacy, path));
+    match copied {
+        Ok(_) => log::info!("imported sessions from {}", legacy.display()),
+        Err(err) => log::warn!("could not import {}: {err}", legacy.display()),
+    }
+}
+
 impl Store {
     pub fn load() -> Self {
         let Some(path) = store_path() else {
             return Self::default();
         };
+        migrate_legacy(&path, legacy_store_path());
         match std::fs::read_to_string(&path) {
             Ok(text) => serde_json::from_str(&text).unwrap_or_else(|err| {
                 log::error!("failed to parse {}: {err}", path.display());
@@ -100,6 +123,27 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_sessions_are_imported_once() {
+        let dir = std::env::temp_dir().join(format!("ottrterm-migrate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let legacy = dir.join("CrossTerm").join("sessions.json");
+        let path = dir.join("OttrTerm").join("sessions.json");
+        std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        std::fs::write(&legacy, r#"{"sessions":[{"name":"old","host":"h","username":"u"}]}"#).unwrap();
+
+        migrate_legacy(&path, Some(legacy.clone()));
+        let store: Store = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(store.sessions[0].name, "old");
+        assert!(legacy.exists(), "old file is left alone");
+
+        // An existing new file is never overwritten.
+        std::fs::write(&path, r#"{"sessions":[]}"#).unwrap();
+        migrate_legacy(&path, Some(legacy));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), r#"{"sessions":[]}"#);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn saved_sessions_contain_no_password() {

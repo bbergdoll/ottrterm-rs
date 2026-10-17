@@ -1464,27 +1464,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
-name = "crossterm-app"
-version = "0.1.0"
-dependencies = [
- "alacritty_terminal",
- "anyhow",
- "async-channel 2.5.0",
- "directories",
- "env_logger",
- "gpui",
- "keyring",
- "log",
- "parking_lot",
- "resvg",
- "russh",
- "russh-sftp",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "crunchy"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4453,6 +4432,27 @@ checksum = "9aa2b01e1d916879f73a53d01d1d6cee68adbb31d6d9177a8cfce093cced1d50"
 dependencies = [
  "futures-core",
  "pin-project-lite",
+]
+
+[[package]]
+name = "ottrterm-rs"
+version = "0.1.0"
+dependencies = [
+ "alacritty_terminal",
+ "anyhow",
+ "async-channel 2.5.0",
+ "directories",
+ "env_logger",
+ "gpui",
+ "keyring",
+ "log",
+ "parking_lot",
+ "resvg",
+ "russh",
+ "russh-sftp",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

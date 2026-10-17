@@ -106,16 +106,20 @@ pub fn icon_button(
         .rounded_sm()
         .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(color(theme::HOVER_BG))))
         .when(!enabled, |d| d.opacity(0.35))
-        .child(
-            gpui::svg()
-                .path(SharedString::from(format!("icons/{icon}.svg")))
-                .size(px(16.))
-                .text_color(color(theme::TEXT)),
-        )
+        .child(icon_image(icon, 16., theme::TEXT))
         .tooltip(move |_, cx| tooltip(label.clone(), cx))
 }
 
 /// A thin vertical divider between toolbar groups.
 pub fn toolbar_separator() -> Div {
     div().w(px(1.)).h(px(16.)).mx_1().bg(color(theme::BORDER))
+}
+
+/// A bundled icon (see `crate::assets`), tinted with `tint`.
+pub fn icon_image(name: &'static str, size: f32, tint: u32) -> gpui::Svg {
+    gpui::svg()
+        .path(SharedString::from(format!("icons/{name}.svg")))
+        .size(px(size))
+        .flex_shrink_0()
+        .text_color(color(tint))
 }

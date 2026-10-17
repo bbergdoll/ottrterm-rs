@@ -1,4 +1,4 @@
-# CrossTerm
+# OttrTerm (ottrterm-rs)
 
 A cross-platform (Windows, Linux, macOS) SSH client in the spirit of MobaXterm,
 written in Rust with [gpui](https://gpui.rs).
@@ -6,9 +6,9 @@ written in Rust with [gpui](https://gpui.rs).
 ## Features
 
 - **Saved SSH sessions**: host, port, user, private key, and start folder.
-- **Optional password saving**: after you log in with a typed password, CrossTerm asks
+- **Optional password saving**: after you log in with a typed password, OttrTerm asks
   whether to save it. A saved password goes only to the OS credential store (Windows
-  Credential Manager, macOS Keychain, or the Secret Service on Linux), never to CrossTerm's
+  Credential Manager, macOS Keychain, or the Secret Service on Linux), never to OttrTerm's
   own files. **Forget password** removes it, and deleting a session does too. If a saved
   password stops working, you're asked for the new one.
 - **Quick connect**: type `user@host[:port]` in the sidebar.
@@ -27,8 +27,13 @@ written in Rust with [gpui](https://gpui.rs).
   then password, then keyboard-interactive. If every key is rejected, you are asked for a password.
 - Press **R** in a closed tab to reconnect.
 
-Sessions are stored in `sessions.json` in your platform's config directory
-(`%APPDATA%\CrossTerm`, `~/.config/crossterm`, or `~/Library/Application Support/dev.CrossTerm.CrossTerm`).
+Sessions are stored in `sessions.json` in your platform's config folder:
+`%APPDATA%\OttrTerm\OttrTerm\config` (Windows), `~/.config/ottrterm` (Linux), or
+`~/Library/Application Support/dev.OttrTerm.OttrTerm` (macOS).
+
+OttrTerm was first called CrossTerm. On first start it copies sessions from the old
+CrossTerm folder, and it moves a password saved under the old name the first time
+that login is used.
 
 ## Building
 
@@ -42,10 +47,10 @@ cargo run --release
 these variables point to a real server (they are skipped otherwise):
 
 ```bash
-CROSSTERM_TEST_ADDR=127.0.0.1:2222 CROSSTERM_TEST_USER=ubuntu CROSSTERM_TEST_KEY=/path/to/key cargo test
+OTTRTERM_TEST_ADDR=127.0.0.1:2222 OTTRTERM_TEST_USER=ubuntu OTTRTERM_TEST_KEY=/path/to/key cargo test
 ```
 
-Set `CROSSTERM_TEST_PW_USER` and `CROSSTERM_TEST_PW` (a user that logs in with a password)
+Set `OTTRTERM_TEST_PW_USER` and `OTTRTERM_TEST_PW` (a user that logs in with a password)
 to also test password saving. That test creates one real credential-store entry and always
 removes it.
 

@@ -264,8 +264,8 @@ impl TerminalView {
         let this = cx.entity().downgrade();
         let message = format!(
             "Save the password for {account} in the {store}?\n\n\
-             CrossTerm will then log in without asking. The password is stored only \
-             in the {store}, never in CrossTerm's own files.",
+             OttrTerm will then log in without asking. The password is stored only \
+             in the {store}, never in OttrTerm's own files.",
             store = secrets::store_name()
         );
         self.workspace

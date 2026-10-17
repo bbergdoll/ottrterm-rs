@@ -282,7 +282,7 @@ impl SftpPanel {
             .map(|d| d.as_millis())
             .unwrap_or_default();
         let local = std::env::temp_dir()
-            .join("crossterm-edit")
+            .join("ottrterm-edit")
             .join(nonce.to_string())
             .join(&entry.name);
         self.set_status(format!("Opening {}…", entry.name), false, cx);

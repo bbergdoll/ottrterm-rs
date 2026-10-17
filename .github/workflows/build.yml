@@ -13,14 +13,14 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            artifact: crossterm-windows-x64
-            binary: target/release/crossterm-app.exe
+            artifact: ottrterm-windows-x64
+            binary: target/release/ottrterm-rs.exe
           - os: ubuntu-latest
-            artifact: crossterm-linux-x64
-            binary: target/release/crossterm-app
+            artifact: ottrterm-linux-x64
+            binary: target/release/ottrterm-rs
           - os: macos-latest
-            artifact: crossterm-macos-arm64
-            binary: target/release/crossterm-app
+            artifact: ottrterm-macos-arm64
+            binary: target/release/ottrterm-rs
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

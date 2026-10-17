@@ -42,7 +42,7 @@ where
 
 /// Connection settings. The password lives in memory (for reconnects) and,
 /// only if the user agrees, in the OS credential store (see [`crate::secrets`]).
-/// It is never written to CrossTerm's own files and is redacted from `Debug`.
+/// It is never written to OttrTerm's own files and is redacted from `Debug`.
 #[derive(Clone)]
 pub struct ConnectParams {
     pub host: String,

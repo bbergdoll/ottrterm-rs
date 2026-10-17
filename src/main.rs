@@ -24,7 +24,7 @@ use gpui::{
 
 use workspace::Workspace;
 
-actions!(crossterm, [Quit]);
+actions!(ottrterm, [Quit]);
 
 fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
@@ -35,8 +35,8 @@ fn main() {
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
         cx.set_menus(vec![Menu {
-            name: "CrossTerm".into(),
-            items: vec![MenuItem::action("Quit CrossTerm", Quit)],
+            name: "OttrTerm".into(),
+            items: vec![MenuItem::action("Quit OttrTerm", Quit)],
         }]);
         cx.on_window_closed(|cx| {
             if cx.windows().is_empty() {
@@ -50,11 +50,11 @@ fn main() {
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("CrossTerm".into()),
+                    title: Some("OttrTerm".into()),
                     ..Default::default()
                 }),
                 window_min_size: Some(size(px(720.), px(420.))),
-                app_id: Some("dev.crossterm.CrossTerm".into()),
+                app_id: Some("dev.ottrterm.OttrTerm".into()),
                 ..Default::default()
             },
             |window, cx| cx.new(|cx| Workspace::new(window, cx)),
