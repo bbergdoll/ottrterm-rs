@@ -1,6 +1,9 @@
 //! Saved SSH session bookmarks, persisted as JSON in the platform config dir.
 //!
 //! Passwords are never written to disk; they are asked for at connect time.
+//! [`SessionConfig`] deliberately has no password field, so one cannot be
+//! serialized, and any `password` key in an old or hand-edited file is
+//! dropped the next time the file is saved.
 
 use std::path::PathBuf;
 
@@ -85,5 +88,23 @@ impl Store {
         }
         let text = serde_json::to_string_pretty(self)?;
         std::fs::write(&path, text).with_context(|| format!("writing {}", path.display()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saved_sessions_contain_no_password() {
+        // A file written by hand (or by some other tool) with a password in it.
+        let legacy = r#"{"sessions":[{"name":"box","host":"h","port":22,"username":"u",
+            "password":"hunter2-secret","key_path":null}]}"#;
+        let store: Store = serde_json::from_str(legacy).unwrap();
+        assert_eq!(store.sessions[0].host, "h");
+
+        let saved = serde_json::to_string_pretty(&store).unwrap();
+        assert!(!saved.contains("hunter2-secret"), "{saved}");
+        assert!(!saved.to_lowercase().contains("password"), "{saved}");
     }
 }

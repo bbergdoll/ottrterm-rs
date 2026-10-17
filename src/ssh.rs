@@ -38,7 +38,9 @@ where
     runtime().spawn(fut).await.expect("tokio task panicked")
 }
 
-#[derive(Clone, Debug)]
+/// Connection settings. The password only ever lives in memory (for
+/// reconnects); it is never persisted and is redacted from `Debug` output.
+#[derive(Clone)]
 pub struct ConnectParams {
     pub host: String,
     pub port: u16,
@@ -50,6 +52,21 @@ pub struct ConnectParams {
     pub known_hosts: Option<PathBuf>,
     pub cols: u32,
     pub rows: u32,
+}
+
+impl std::fmt::Debug for ConnectParams {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConnectParams")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("username", &self.username)
+            .field("password", &self.password.as_ref().map(|_| "<redacted>"))
+            .field("key_path", &self.key_path)
+            .field("known_hosts", &self.known_hosts)
+            .field("cols", &self.cols)
+            .field("rows", &self.rows)
+            .finish()
+    }
 }
 
 pub enum SshEvent {
@@ -330,4 +347,26 @@ async fn authenticate(session: &mut client::Handle<Handler>, params: &ConnectPar
         format!("Authentication failed for '{}'.", params.username)
     })
     .into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_output_redacts_password() {
+        let params = ConnectParams {
+            host: "example.com".into(),
+            port: 22,
+            username: "me".into(),
+            password: Some("hunter2-secret".into()),
+            key_path: None,
+            known_hosts: None,
+            cols: 80,
+            rows: 24,
+        };
+        let text = format!("{params:?}");
+        assert!(!text.contains("hunter2-secret"), "{text}");
+        assert!(text.contains("<redacted>"), "{text}");
+    }
 }
