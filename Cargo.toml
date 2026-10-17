@@ -10,6 +10,7 @@ async-channel = "2.5.0"
 directories = "6"
 env_logger = "0.11.11"
 gpui = "0.2.2"
+keyring = "4"
 log = "0.4.34"
 parking_lot = "0.12.5"
 russh = { version = "0.64", default-features = false, features = ["ring", "flate2", "rsa"] }

@@ -1,6 +1,7 @@
 //! Saved SSH session bookmarks, persisted as JSON in the platform config dir.
 //!
-//! Passwords are never written to disk; they are asked for at connect time.
+//! Passwords are never written to this file. If the user chooses to save one,
+//! it goes to the OS credential store instead (see `crate::secrets`).
 //! [`SessionConfig`] deliberately has no password field, so one cannot be
 //! serialized, and any `password` key in an old or hand-edited file is
 //! dropped the next time the file is saved.
@@ -36,6 +37,11 @@ impl SessionConfig {
         } else {
             self.target()
         }
+    }
+
+    /// Account name for this login in the OS credential store.
+    pub fn account(&self) -> String {
+        crate::secrets::account(&self.username, &self.host, self.port)
     }
 
     pub fn target(&self) -> String {

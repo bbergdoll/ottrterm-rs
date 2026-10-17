@@ -5,7 +5,12 @@ written in Rust with [gpui](https://gpui.rs).
 
 ## Features
 
-- **Saved SSH sessions**: host, port, user, private key, and start folder. Passwords are never saved.
+- **Saved SSH sessions**: host, port, user, private key, and start folder.
+- **Optional password saving**: after you log in with a typed password, CrossTerm asks
+  whether to save it. A saved password goes only to the OS credential store (Windows
+  Credential Manager, macOS Keychain, or the Secret Service on Linux), never to CrossTerm's
+  own files. **Forget password** removes it, and deleting a session does too. If a saved
+  password stops working, you're asked for the new one.
 - **Quick connect**: type `user@host[:port]` in the sidebar.
 - **Tabbed terminals**: xterm-256color emulation (alacritty_terminal), 10k lines of scrollback.
   Selecting text copies it, right-click pastes, and Ctrl+Shift+C/V (Cmd+C/V on macOS) also work.
@@ -39,6 +44,10 @@ these variables point to a real server (they are skipped otherwise):
 ```bash
 CROSSTERM_TEST_ADDR=127.0.0.1:2222 CROSSTERM_TEST_USER=ubuntu CROSSTERM_TEST_KEY=/path/to/key cargo test
 ```
+
+Set `CROSSTERM_TEST_PW_USER` and `CROSSTERM_TEST_PW` (a user that logs in with a password)
+to also test password saving. That test creates one real credential-store entry and always
+removes it.
 
 They cover host key trust, rejection and mismatch, shell I/O through the terminal emulator,
 PTY resize, recursive upload/download/rename/delete, edit-and-save, cancel, and auth failure.

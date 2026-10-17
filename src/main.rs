@@ -5,6 +5,7 @@ mod config;
 mod dialog;
 #[cfg(test)]
 mod e2e_tests;
+mod secrets;
 mod session_form;
 mod sftp;
 mod sftp_panel;

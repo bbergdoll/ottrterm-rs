@@ -22,6 +22,7 @@ use gpui::{
 };
 use parking_lot::Mutex;
 
+use crate::secrets;
 use crate::sftp_panel::SftpPanel;
 use crate::ssh::{self, ConnectParams, SshCommand, SshEvent};
 use crate::theme::{self, color, hsla};
@@ -75,6 +76,8 @@ pub struct TerminalView {
     bounds: Rc<StdCell<Bounds<Pixels>>>,
     selecting: bool,
     scroll_remainder: f32,
+    /// The user said "Not now" to saving the password; don't ask again in this tab.
+    save_password_declined: bool,
     _reader: Option<Task<()>>,
 }
 
@@ -125,6 +128,7 @@ impl TerminalView {
             bounds: Rc::new(StdCell::new(Bounds::default())),
             selecting: false,
             scroll_remainder: 0.,
+            save_password_declined: false,
             _reader: None,
         };
         this.connect(window, cx);
@@ -197,9 +201,15 @@ impl TerminalView {
                     })
                     .ok();
             }
-            SshEvent::Connected { sftp } => {
+            SshEvent::Connected {
+                sftp,
+                offer_save_password,
+            } => {
                 self.state = ConnState::Connected;
                 cx.emit(TerminalEvent::StateChanged);
+                if offer_save_password && !self.save_password_declined {
+                    self.offer_save_password(window, cx);
+                }
                 if let Some(sftp) = sftp {
                     let start_dir = self.start_dir.clone();
                     self.sftp
@@ -245,6 +255,53 @@ impl TerminalView {
             }
         }
         cx.notify();
+    }
+
+    fn offer_save_password(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(password) = self.params.password.clone() else { return };
+        let p = &self.params;
+        let account = secrets::account(&p.username, &p.host, p.port);
+        let this = cx.entity().downgrade();
+        let message = format!(
+            "Save the password for {account} in the {store}?\n\n\
+             CrossTerm will then log in without asking. The password is stored only \
+             in the {store}, never in CrossTerm's own files.",
+            store = secrets::store_name()
+        );
+        self.workspace
+            .update(cx, |ws, cx| {
+                ws.ask(
+                    "Save password?",
+                    message,
+                    "Save password",
+                    "Not now",
+                    move |save, _, cx| {
+                        if !save {
+                            this.update(cx, |this, _| this.save_password_declined = true).ok();
+                            return;
+                        }
+                        let task = cx.background_spawn(async move { secrets::set(&account, &password) });
+                        cx.spawn(async move |cx| {
+                            let line = match task.await {
+                                Ok(()) => format!(
+                                    "\x1b[90mPassword saved to the {}.\x1b[0m\r\n",
+                                    secrets::store_name()
+                                ),
+                                Err(err) => format!("\x1b[31m{err:#}\x1b[0m\r\n"),
+                            };
+                            this.update(cx, |this, cx| {
+                                this.print(&line);
+                                cx.notify();
+                            })
+                            .ok();
+                        })
+                        .detach();
+                    },
+                    window,
+                    cx,
+                )
+            })
+            .ok();
     }
 
     fn closed(&mut self, cx: &mut Context<Self>) {

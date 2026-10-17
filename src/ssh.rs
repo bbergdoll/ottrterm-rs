@@ -15,6 +15,8 @@ use russh::client::{self, KeyboardInteractiveAuthResponse};
 use russh::keys::{self, HashAlg, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate};
 use russh::{ChannelMsg, Disconnect};
 use russh_sftp::client::SftpSession;
+
+use crate::secrets;
 use tokio::sync::oneshot;
 
 pub fn runtime() -> &'static tokio::runtime::Runtime {
@@ -38,8 +40,9 @@ where
     runtime().spawn(fut).await.expect("tokio task panicked")
 }
 
-/// Connection settings. The password only ever lives in memory (for
-/// reconnects); it is never persisted and is redacted from `Debug` output.
+/// Connection settings. The password lives in memory (for reconnects) and,
+/// only if the user agrees, in the OS credential store (see [`crate::secrets`]).
+/// It is never written to CrossTerm's own files and is redacted from `Debug`.
 #[derive(Clone)]
 pub struct ConnectParams {
     pub host: String,
@@ -50,6 +53,8 @@ pub struct ConnectParams {
     pub key_path: Option<PathBuf>,
     /// known_hosts file to use instead of ~/.ssh/known_hosts.
     pub known_hosts: Option<PathBuf>,
+    /// Look up a saved password in the OS credential store when none is given.
+    pub use_keychain: bool,
     pub cols: u32,
     pub rows: u32,
 }
@@ -63,6 +68,7 @@ impl std::fmt::Debug for ConnectParams {
             .field("password", &self.password.as_ref().map(|_| "<redacted>"))
             .field("key_path", &self.key_path)
             .field("known_hosts", &self.known_hosts)
+            .field("use_keychain", &self.use_keychain)
             .field("cols", &self.cols)
             .field("rows", &self.rows)
             .finish()
@@ -79,6 +85,9 @@ pub enum SshEvent {
     },
     Connected {
         sftp: Option<Arc<SftpSession>>,
+        /// Login succeeded with a typed password that is not saved yet, so the
+        /// UI may offer to save it.
+        offer_save_password: bool,
     },
     Data(Vec<u8>),
     /// Authentication was rejected; the connection is closed. The UI can ask
@@ -222,7 +231,15 @@ async fn run(
         .await
         .with_context(|| format!("could not connect to {}:{}", params.host, params.port))?;
 
-    authenticate(&mut session, &params).await?;
+    let login = authenticate(&mut session, &params).await?;
+    let offer_save_password = match (&login, &params.password) {
+        (Login::Password { stored: false }, Some(typed)) if params.use_keychain => {
+            let account = secrets::account(&params.username, &params.host, params.port);
+            let saved = tokio::task::spawn_blocking(move || secrets::get(&account)).await?;
+            saved.as_deref() != Some(typed.as_str())
+        }
+        _ => false,
+    };
 
     let channel = session.channel_open_session().await?;
     channel
@@ -238,7 +255,12 @@ async fn run(
             None
         }
     };
-    events.send(SshEvent::Connected { sftp }).await?;
+    events
+        .send(SshEvent::Connected {
+            sftp,
+            offer_save_password,
+        })
+        .await?;
 
     let (mut reader, writer) = channel.split();
     loop {
@@ -285,9 +307,19 @@ fn default_key_files() -> Vec<PathBuf> {
         .collect()
 }
 
-/// Tries, in order: the configured key (or the default ~/.ssh keys), password,
-/// then keyboard-interactive answering every prompt with the password.
-async fn authenticate(session: &mut client::Handle<Handler>, params: &ConnectParams) -> Result<()> {
+enum Login {
+    Key,
+    /// `stored` is true when the password came from the credential store.
+    Password { stored: bool },
+}
+
+/// Tries, in order: the configured key (or the default ~/.ssh keys), password
+/// (typed, or else saved in the credential store), then keyboard-interactive
+/// answering every prompt with the password.
+async fn authenticate(
+    session: &mut client::Handle<Handler>,
+    params: &ConnectParams,
+) -> Result<Login> {
     let user = params.username.clone();
     let rsa_hash = session.best_supported_rsa_hash().await?.flatten();
 
@@ -311,17 +343,26 @@ async fn authenticate(session: &mut client::Handle<Handler>, params: &ConnectPar
             )
             .await?;
         if auth.success() {
-            return Ok(());
+            return Ok(Login::Key);
         }
     }
 
-    if let Some(password) = &params.password {
+    let stored = if params.password.is_none() && params.use_keychain {
+        let account = secrets::account(&params.username, &params.host, params.port);
+        tokio::task::spawn_blocking(move || secrets::get(&account)).await?
+    } else {
+        None
+    };
+    let login = Login::Password {
+        stored: stored.is_some(),
+    };
+    if let Some(password) = params.password.as_ref().or(stored.as_ref()) {
         if session
             .authenticate_password(user.clone(), password.clone())
             .await?
             .success()
         {
-            return Ok(());
+            return Ok(login);
         }
 
         let mut response = session
@@ -329,7 +370,7 @@ async fn authenticate(session: &mut client::Handle<Handler>, params: &ConnectPar
             .await?;
         for _ in 0..5 {
             match response {
-                KeyboardInteractiveAuthResponse::Success => return Ok(()),
+                KeyboardInteractiveAuthResponse::Success => return Ok(login),
                 KeyboardInteractiveAuthResponse::Failure { .. } => break,
                 KeyboardInteractiveAuthResponse::InfoRequest { prompts, .. } => {
                     let answers = prompts.iter().map(|_| password.clone()).collect();
@@ -341,7 +382,10 @@ async fn authenticate(session: &mut client::Handle<Handler>, params: &ConnectPar
         }
     }
 
-    Err(AuthError(if params.password.is_none() {
+    let target = secrets::account(&params.username, &params.host, params.port);
+    Err(AuthError(if stored.is_some() {
+        format!("The saved password for {target} was rejected. Enter the current password.")
+    } else if params.password.is_none() {
         format!("No key was accepted for '{}'. Enter a password.", params.username)
     } else {
         format!("Authentication failed for '{}'.", params.username)
@@ -362,6 +406,7 @@ mod tests {
             password: Some("hunter2-secret".into()),
             key_path: None,
             known_hosts: None,
+            use_keychain: false,
             cols: 80,
             rows: 24,
         };

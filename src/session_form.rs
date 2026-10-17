@@ -66,7 +66,7 @@ impl SessionForm {
             host: field(1, session.host.clone(), "hostname or IP", false),
             port: field(2, session.port.to_string(), "22", false),
             username: field(3, session.username.clone(), "user", false),
-            password: field(4, String::new(), "not saved; leave empty to use keys", true),
+            password: field(4, String::new(), "empty: use keys or saved password", true),
             key_path: field(5, session.key_path.clone().unwrap_or_default(), "default: ~/.ssh/id_*", false),
             start_dir: field(6, session.start_dir.clone().unwrap_or_default(), "home directory", false),
             name: field(7, session.name.clone(), "optional display name", false),

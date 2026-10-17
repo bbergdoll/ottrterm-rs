@@ -10,6 +10,7 @@ use gpui::{
 
 use crate::config::{SessionConfig, Store};
 use crate::dialog::Dialog;
+use crate::secrets;
 use crate::session_form::{SessionForm, SessionFormEvent};
 use crate::sftp_panel::SftpPanel;
 use crate::ssh::ConnectParams;
@@ -92,7 +93,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.confirm_inner(title.into(), message.into(), confirm_label.into(), false, on_close, window, cx);
+        let cancel = Some("Cancel".into());
+        self.confirm_inner(title.into(), message.into(), confirm_label.into(), cancel, false, on_close, window, cx);
     }
 
     pub fn confirm_danger(
@@ -104,7 +106,35 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.confirm_inner(title.into(), message.into(), confirm_label.into(), true, on_close, window, cx);
+        let cancel = Some("Cancel".into());
+        self.confirm_inner(title.into(), message.into(), confirm_label.into(), cancel, true, on_close, window, cx);
+    }
+
+    /// A yes/no question with custom labels for both buttons.
+    #[allow(clippy::too_many_arguments)]
+    pub fn ask(
+        &mut self,
+        title: impl Into<SharedString>,
+        message: impl Into<SharedString>,
+        yes_label: impl Into<SharedString>,
+        no_label: impl Into<SharedString>,
+        on_close: impl FnOnce(bool, &mut Window, &mut App) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let no = Some(no_label.into());
+        self.confirm_inner(title.into(), message.into(), yes_label.into(), no, false, on_close, window, cx);
+    }
+
+    /// A message with just an OK button.
+    pub fn inform(
+        &mut self,
+        title: impl Into<SharedString>,
+        message: impl Into<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.confirm_inner(title.into(), message.into(), "OK".into(), None, false, |_, _, _| {}, window, cx);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -113,13 +143,14 @@ impl Workspace {
         title: SharedString,
         message: SharedString,
         confirm_label: SharedString,
+        cancel_label: Option<SharedString>,
         danger: bool,
         on_close: impl FnOnce(bool, &mut Window, &mut App) + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let dialog = cx.new(|cx| {
-            Dialog::new(
+            let mut dialog = Dialog::new(
                 title,
                 message,
                 None,
@@ -128,7 +159,9 @@ impl Workspace {
                 Box::new(move |result, window, cx| on_close(result.is_some(), window, cx)),
                 window,
                 cx,
-            )
+            );
+            dialog.set_cancel_label(cancel_label);
+            dialog
         });
         self.show_modal(dialog, window, cx);
     }
@@ -209,7 +242,12 @@ impl Workspace {
         let this = cx.entity().downgrade();
         self.confirm_danger(
             "Delete session",
-            format!("Delete the saved session \"{}\"?", session.display_name()),
+            format!(
+                "Delete the saved session \"{}\"?
+Its saved password, if any, is also removed from the {}.",
+                session.display_name(),
+                secrets::store_name()
+            ),
             "Delete",
             move |confirmed, _, cx| {
                 if !confirmed {
@@ -217,13 +255,60 @@ impl Workspace {
                 }
                 this.update(cx, |this, cx| {
                     if index < this.store.sessions.len() {
-                        this.store.sessions.remove(index);
+                        let removed = this.store.sessions.remove(index);
+                        // Other bookmarks for the same login keep using the password.
+                        let account = removed.account();
+                        if !this.store.sessions.iter().any(|s| s.account() == account) {
+                            cx.background_spawn(async move {
+                                if let Err(err) = secrets::delete(&account) {
+                                    log::warn!("{err:#}");
+                                }
+                            })
+                            .detach();
+                        }
                         this.selected_session = None;
                         if let Err(err) = this.store.save() {
                             log::error!("saving sessions failed: {err:#}");
                         }
                         cx.notify();
                     }
+                })
+                .ok();
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn forget_password(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(session) = self.store.sessions.get(index) else { return };
+        let account = session.account();
+        let this = cx.entity().downgrade();
+        self.confirm_danger(
+            "Forget password",
+            format!(
+                "Remove the saved password for {account} from the {}?",
+                secrets::store_name()
+            ),
+            "Forget",
+            move |confirmed, window, cx| {
+                if !confirmed {
+                    return;
+                }
+                this.update(cx, |_, cx| {
+                    let task = cx.background_spawn(async move { secrets::delete(&account) });
+                    cx.spawn_in(window, async move |this, cx| {
+                        let message = match task.await {
+                            Ok(true) => "The saved password was removed.".to_string(),
+                            Ok(false) => "No password was saved for this session.".to_string(),
+                            Err(err) => format!("{err:#}"),
+                        };
+                        this.update_in(cx, |this, window, cx| {
+                            this.inform("Forget password", message, window, cx)
+                        })
+                        .ok();
+                    })
+                    .detach();
                 })
                 .ok();
             },
@@ -271,6 +356,7 @@ impl Workspace {
             password,
             key_path: session.key_path.as_ref().map(PathBuf::from),
             known_hosts: None,
+            use_keychain: true,
             cols: 80,
             rows: 24,
         };
@@ -409,7 +495,14 @@ impl Workspace {
                         if let Some(i) = this.selected_session {
                             this.delete_session(i, window, cx);
                         }
-                    }))),
+                    })))
+                    .child(tool_button("sess-forget", "Forget password").on_click(cx.listener(
+                        |this, _, window, cx| {
+                            if let Some(i) = this.selected_session {
+                                this.forget_password(i, window, cx);
+                            }
+                        },
+                    ))),
             )
             .child(
                 div()

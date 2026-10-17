@@ -19,6 +19,8 @@ pub struct Dialog {
     message: SharedString,
     input: Option<Entity<TextField>>,
     confirm_label: SharedString,
+    /// `None` hides the cancel button (an informational dialog).
+    cancel_label: Option<SharedString>,
     danger: bool,
     callback: Option<DialogCallback>,
 }
@@ -64,11 +66,16 @@ impl Dialog {
             message: message.into(),
             input,
             confirm_label: confirm_label.into(),
+            cancel_label: Some("Cancel".into()),
             danger,
             callback: Some(callback),
         };
         window.focus(&this.focus_handle(cx));
         this
+    }
+
+    pub fn set_cancel_label(&mut self, label: Option<SharedString>) {
+        self.cancel_label = label;
     }
 
     fn finish(&mut self, confirmed: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -136,9 +143,11 @@ impl Render for Dialog {
                     .flex()
                     .justify_end()
                     .gap_2()
-                    .child(button("dialog-cancel", "Cancel", false).on_click(cx.listener(
-                        |this, _, window, cx| this.finish(false, window, cx),
-                    )))
+                    .when_some(self.cancel_label.clone(), |d, label| {
+                        d.child(button("dialog-cancel", label, false).on_click(cx.listener(
+                            |this, _, window, cx| this.finish(false, window, cx),
+                        )))
+                    })
                     .child(
                         button("dialog-ok", self.confirm_label.clone(), true)
                             .when(self.danger, |b| b.bg(color(theme::DANGER)))

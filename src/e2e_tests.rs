@@ -56,6 +56,7 @@ fn params(env: &Env, known_hosts: PathBuf) -> ConnectParams {
         password: None,
         key_path: Some(env.key.clone()),
         known_hosts: Some(known_hosts),
+        use_keychain: false,
         cols: 80,
         rows: 24,
     }
@@ -76,7 +77,7 @@ async fn until_connected(events: &Receiver<SshEvent>, trust: bool) -> Result<Arc
             SshEvent::HostKeyUnknown { reply, .. } => {
                 let _ = reply.send(trust);
             }
-            SshEvent::Connected { sftp } => return sftp.context("server offered no SFTP"),
+            SshEvent::Connected { sftp, .. } => return sftp.context("server offered no SFTP"),
             SshEvent::Data(_) => {}
             SshEvent::AuthFailed(msg) => bail!("auth failed: {msg}"),
             SshEvent::Closed(err) => bail!("closed before connecting: {err:?}"),
@@ -308,4 +309,124 @@ fn wrong_password_reports_auth_failed() {
             }
         }
     });
+}
+
+/// Saving a password goes to the OS credential store and is used on the next
+/// login. Needs, in addition to `CROSSTERM_TEST_ADDR`:
+///
+/// - `CROSSTERM_TEST_PW_USER`  a user that logs in with a password
+/// - `CROSSTERM_TEST_PW`       that user's password
+///
+/// It creates (and always removes) one real entry in the credential store.
+#[test]
+fn saved_password_in_credential_store() {
+    let (Some(env), Ok(user), Ok(password)) = (
+        env(),
+        std::env::var("CROSSTERM_TEST_PW_USER"),
+        std::env::var("CROSSTERM_TEST_PW"),
+    ) else {
+        eprintln!("CROSSTERM_TEST_PW_* not set; skipping credential store test");
+        return;
+    };
+    let account = crate::secrets::account(&user, &env.host, env.port);
+
+    struct Cleanup(String);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = crate::secrets::delete(&self.0);
+        }
+    }
+    let _cleanup = Cleanup(account.clone());
+    let _ = crate::secrets::delete(&account);
+
+    ssh::runtime().block_on(async move {
+        let dir = scratch("keychain");
+        let base = || {
+            let mut p = params(&env, dir.join("known_hosts"));
+            p.username = user.clone();
+            // No explicit key; default ~/.ssh keys are not authorized for this user.
+            p.key_path = None;
+            p.use_keychain = true;
+            p
+        };
+        // Typed password, nothing saved yet: the UI should offer to save it.
+        let mut typed = base();
+        typed.password = Some(password.clone());
+        let conn = ssh::connect(typed.clone());
+        let offer = connected_offer(&conn.events).await;
+        assert!(offer, "should offer to save a new password");
+        conn.commands.send(SshCommand::Close).await.unwrap();
+
+        // The user agrees: it lands in the credential store, not in any file.
+        crate::secrets::set(&account, &password).unwrap();
+        assert_eq!(crate::secrets::get(&account).as_deref(), Some(password.as_str()));
+
+        // Next login needs no typed password, and there is nothing to offer.
+        let conn = ssh::connect(base());
+        assert!(!connected_offer(&conn.events).await);
+        conn.commands.send(SshCommand::Close).await.unwrap();
+
+        // Typing the same password again does not nag.
+        let conn = ssh::connect(typed);
+        assert!(!connected_offer(&conn.events).await);
+        conn.commands.send(SshCommand::Close).await.unwrap();
+
+        // A stale saved password is reported so the UI can ask for the new one.
+        crate::secrets::set(&account, "stale-password").unwrap();
+        let conn = ssh::connect(base());
+        loop {
+            match next(&conn.events).await.unwrap() {
+                SshEvent::HostKeyUnknown { reply, .. } => {
+                    let _ = reply.send(true);
+                }
+                SshEvent::AuthFailed(msg) => {
+                    assert!(msg.contains("saved password"), "{msg}");
+                    break;
+                }
+                SshEvent::Connected { .. } => panic!("logged in with a stale password"),
+                SshEvent::Closed(err) => panic!("expected AuthFailed, got Closed({err:?})"),
+                _ => {}
+            }
+        }
+
+        // With the credential store disabled, the saved password is ignored.
+        let mut off = base();
+        off.use_keychain = false;
+        crate::secrets::set(&account, &password).unwrap();
+        let conn = ssh::connect(off);
+        loop {
+            match next(&conn.events).await.unwrap() {
+                SshEvent::HostKeyUnknown { reply, .. } => {
+                    let _ = reply.send(true);
+                }
+                SshEvent::AuthFailed(_) => break,
+                SshEvent::Connected { .. } => panic!("used the credential store while disabled"),
+                SshEvent::Closed(err) => panic!("expected AuthFailed, got Closed({err:?})"),
+                _ => {}
+            }
+        }
+
+        // Forgetting removes it.
+        assert!(crate::secrets::delete(&account).unwrap());
+        assert!(!crate::secrets::delete(&account).unwrap());
+        assert_eq!(crate::secrets::get(&account), None);
+    });
+}
+
+/// Waits for `Connected` (trusting the host key) and returns `offer_save_password`.
+async fn connected_offer(events: &Receiver<SshEvent>) -> bool {
+    loop {
+        match next(events).await.unwrap() {
+            SshEvent::HostKeyUnknown { reply, .. } => {
+                let _ = reply.send(true);
+            }
+            SshEvent::Connected {
+                offer_save_password,
+                ..
+            } => return offer_save_password,
+            SshEvent::AuthFailed(msg) => panic!("auth failed: {msg}"),
+            SshEvent::Closed(err) => panic!("closed: {err:?}"),
+            _ => {}
+        }
+    }
 }
