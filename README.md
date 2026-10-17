@@ -71,3 +71,7 @@ CI builds Windows, Linux, and macOS binaries on every push.
 | `src/sftp_panel.rs` | The SFTP browser UI |
 | `src/workspace.rs` | Main window: sidebar, tabs, modals |
 | `src/session_form.rs`, `src/dialog.rs`, `src/text_field.rs` | Forms and inputs |
+
+## License
+
+MIT. Copyright (c) 2026 Brant Bergdoll. See [LICENSE](LICENSE).

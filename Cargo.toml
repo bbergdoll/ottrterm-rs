@@ -2,6 +2,10 @@
 name = "ottrterm-rs"
 version = "0.1.0"
 edition = "2024"
+description = "Cross-platform SSH terminal with a built-in SFTP browser"
+license = "MIT"
+authors = ["Brant Bergdoll"]
+repository = "https://github.com/bbergdoll/ottrterm-rs"
 
 [dependencies]
 alacritty_terminal = "0.26"
