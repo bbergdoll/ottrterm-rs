@@ -116,6 +116,8 @@ impl TextField {
                 cx.write_to_clipboard(ClipboardItem::new_string(self.text.clone()));
             }
             "a" if cmd => self.cursor = self.text.len(),
+            // Windows reports Space as a named key with no `key_char`.
+            "space" if !cmd => self.insert(" "),
             _ => {
                 // AltGr on Windows reports ctrl+alt; let those characters through.
                 let altgr = ks.modifiers.control && ks.modifiers.alt;

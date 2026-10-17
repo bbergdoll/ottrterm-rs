@@ -639,7 +639,10 @@ fn key_to_bytes(ks: &Keystroke, mode: TermMode) -> Option<Vec<u8>> {
         "tab" if m.shift => b"\x1b[Z".to_vec(),
         "tab" => b"\t".to_vec(),
         "escape" => b"\x1b".to_vec(),
-        "space" if m.control => vec![0],
+        // gpui reports Space as a named key; on Windows it carries no
+        // `key_char`, so it must be mapped here or it is lost.
+        "space" if m.control && !altgr => vec![0],
+        "space" => with_alt(b" "),
         "up" => cursor_key('A'),
         "down" => cursor_key('B'),
         "right" => cursor_key('C'),
@@ -859,5 +862,56 @@ fn paint_snapshot(
         window.paint_quad(fill(Bounds::new(point(x, y + line_height - t), size(cell_width, t)), c));
         window.paint_quad(fill(Bounds::new(point(x, y), size(t, line_height)), c));
         window.paint_quad(fill(Bounds::new(point(x + cell_width - t, y), size(t, line_height)), c));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::Modifiers;
+
+    fn key(key: &str, key_char: Option<&str>, modifiers: Modifiers) -> Option<Vec<u8>> {
+        let ks = Keystroke {
+            modifiers,
+            key: key.into(),
+            key_char: key_char.map(Into::into),
+        };
+        key_to_bytes(&ks, TermMode::empty())
+    }
+
+    fn ctrl() -> Modifiers {
+        Modifiers { control: true, ..Default::default() }
+    }
+
+    fn alt() -> Modifiers {
+        Modifiers { alt: true, ..Default::default() }
+    }
+
+    #[test]
+    fn space_is_sent() {
+        // Windows: no key_char for named keys.
+        assert_eq!(key("space", None, Modifiers::default()), Some(b" ".to_vec()));
+        // macOS / Linux report the character too; still exactly one space.
+        assert_eq!(key("space", Some(" "), Modifiers::default()), Some(b" ".to_vec()));
+        assert_eq!(key("space", None, ctrl()), Some(vec![0]));
+        assert_eq!(key("space", None, alt()), Some(b" ".to_vec()));
+        let shift = Modifiers { shift: true, ..Default::default() };
+        assert_eq!(key("space", None, shift), Some(b" ".to_vec()));
+    }
+
+    #[test]
+    fn common_keys() {
+        assert_eq!(key("a", Some("a"), Modifiers::default()), Some(b"a".to_vec()));
+        assert_eq!(key("c", Some("c"), ctrl()), Some(vec![3]));
+        assert_eq!(key("enter", None, Modifiers::default()), Some(b"\r".to_vec()));
+        assert_eq!(key("backspace", None, Modifiers::default()), Some(vec![0x7f]));
+        assert_eq!(key("up", None, Modifiers::default()), Some(b"[A".to_vec()));
+        assert_eq!(key("up", None, ctrl()), Some(b"[1;5A".to_vec()));
+        let ks = Keystroke { modifiers: Modifiers::default(), key: "up".into(), key_char: None };
+        assert_eq!(key_to_bytes(&ks, TermMode::APP_CURSOR), Some(b"OA".to_vec()));
+        assert_eq!(key("x", Some("x"), alt()), Some(b"x".to_vec()));
+        // AltGr (ctrl+alt on Windows) types the character itself.
+        let altgr = Modifiers { control: true, alt: true, ..Default::default() };
+        assert_eq!(key("q", Some("@"), altgr), Some(b"@".to_vec()));
     }
 }

@@ -1,0 +1,89 @@
+//! Icons compiled into the binary, so the app ships as a single file.
+
+use std::borrow::Cow;
+
+use anyhow::Result;
+use gpui::{AssetSource, SharedString};
+
+macro_rules! icons {
+    ($($name:literal),* $(,)?) => {
+        const ICONS: &[(&str, &[u8])] = &[
+            $((concat!("icons/", $name, ".svg"), include_bytes!(concat!("../assets/icons/", $name, ".svg")))),*
+        ];
+    };
+}
+
+icons!(
+    "arrow-up", "home", "refresh", "folder-plus", "upload", "folder-up", "download", "pencil",
+    "rename", "trash", "copy", "eye", "eye-off",
+);
+
+pub struct Assets;
+
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        Ok(ICONS
+            .iter()
+            .find(|(p, _)| *p == path)
+            .map(|(_, data)| Cow::Borrowed(*data)))
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        Ok(ICONS
+            .iter()
+            .filter(|(p, _)| p.starts_with(path))
+            .map(|(p, _)| SharedString::from(*p))
+            .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_icon_is_valid_svg() {
+        for (path, data) in ICONS {
+            let text = std::str::from_utf8(data).unwrap();
+            assert!(text.starts_with("<svg") && text.trim_end().ends_with("</svg>"), "{path}");
+            assert!(Assets.load(path).unwrap().is_some());
+        }
+        assert!(Assets.load("icons/missing.svg").unwrap().is_none());
+    }
+
+    /// Renders each icon with the same SVG library gpui uses and checks it
+    /// actually draws something inside its 24x24 box.
+    #[test]
+    fn every_icon_renders() {
+        use resvg::{tiny_skia, usvg};
+        for (path, data) in ICONS {
+            let tree = usvg::Tree::from_data(data, &usvg::Options::default())
+                .unwrap_or_else(|e| panic!("{path}: {e}"));
+            assert_eq!(tree.size().width(), 24.0, "{path}");
+            let mut pixmap = tiny_skia::Pixmap::new(48, 48).unwrap();
+            resvg::render(&tree, tiny_skia::Transform::from_scale(2.0, 2.0), &mut pixmap.as_mut());
+            let inked = pixmap.pixels().iter().filter(|p| p.alpha() > 0).count();
+            let share = inked as f32 / (48 * 48) as f32;
+            assert!(share > 0.05 && share < 0.6, "{path}: {:.0}% of pixels drawn", share * 100.0);
+        }
+    }
+
+    /// Writes every icon side by side to `$CROSSTERM_ICON_SHEET` for a visual check.
+    #[test]
+    #[ignore]
+    fn icon_sheet() {
+        use resvg::{tiny_skia, usvg};
+        let out = std::env::var("CROSSTERM_ICON_SHEET").expect("set CROSSTERM_ICON_SHEET");
+        let cell = 64u32;
+        let mut sheet = tiny_skia::Pixmap::new(cell * ICONS.len() as u32, cell).unwrap();
+        sheet.fill(tiny_skia::Color::from_rgba8(0x25, 0x27, 0x2b, 255));
+        for (i, (_, data)) in ICONS.iter().enumerate() {
+            // Recolor black strokes to the UI text color, as gpui's tint does.
+            let svg = std::str::from_utf8(data).unwrap().replace("#000", "#dcdfe4");
+            let tree = usvg::Tree::from_data(svg.as_bytes(), &usvg::Options::default()).unwrap();
+            let t = tiny_skia::Transform::from_scale(2.0, 2.0).post_translate((i as u32 * cell + 8) as f32, 8.0);
+            resvg::render(&tree, t, &mut sheet.as_mut());
+        }
+        sheet.save_png(out).unwrap();
+    }
+}

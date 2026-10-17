@@ -87,3 +87,35 @@ impl Render for Tooltip {
 pub fn tooltip(text: SharedString, cx: &mut gpui::App) -> gpui::AnyView {
     cx.new(|_| Tooltip(text)).into()
 }
+
+/// A square toolbar button showing an icon; its name appears on hover.
+pub fn icon_button(
+    id: impl Into<ElementId>,
+    icon: &'static str,
+    label: impl Into<SharedString>,
+    enabled: bool,
+) -> Stateful<Div> {
+    let label = label.into();
+    div()
+        .id(id)
+        .size(px(26.))
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .rounded_sm()
+        .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(color(theme::HOVER_BG))))
+        .when(!enabled, |d| d.opacity(0.35))
+        .child(
+            gpui::svg()
+                .path(SharedString::from(format!("icons/{icon}.svg")))
+                .size(px(16.))
+                .text_color(color(theme::TEXT)),
+        )
+        .tooltip(move |_, cx| tooltip(label.clone(), cx))
+}
+
+/// A thin vertical divider between toolbar groups.
+pub fn toolbar_separator() -> Div {
+    div().w(px(1.)).h(px(16.)).mx_1().bg(color(theme::BORDER))
+}

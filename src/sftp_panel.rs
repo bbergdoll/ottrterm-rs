@@ -16,7 +16,7 @@ use crate::sftp::{self, Progress, RemoteEntry};
 use crate::ssh::on_tokio;
 use crate::text_field::{TextField, TextFieldEvent};
 use crate::theme::{self, color};
-use crate::widgets::{file_icon, tool_button};
+use crate::widgets::{file_icon, icon_button, tool_button, toolbar_separator};
 use crate::workspace::Workspace;
 
 pub struct SftpPanel {
@@ -453,53 +453,82 @@ impl SftpPanel {
     }
 
     fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let has_selection = self.selected.is_some();
-        let sel = |b: gpui::Stateful<gpui::Div>| {
-            if has_selection { b } else { b.opacity(0.4) }
-        };
+        let selected = self.selected_entry();
+        let has_selection = selected.is_some();
+        let is_file = selected.as_ref().is_some_and(|e| !e.is_dir);
         div()
             .flex()
             .flex_wrap()
-            .gap_0p5()
+            .items_center()
             .px_1()
-            .child(tool_button("sftp-up", "Up").on_click(cx.listener(|this, _, _, cx| {
-                let parent = sftp::parent(&this.cwd);
-                this.navigate(parent, cx);
-            })))
-            .child(tool_button("sftp-home", "Home").on_click(cx.listener(|this, _, _, cx| this.go_home(cx))))
-            .child(tool_button("sftp-refresh", "Refresh").on_click(cx.listener(|this, _, _, cx| this.refresh(cx))))
-            .child(tool_button("sftp-mkdir", "New folder").on_click(cx.listener(|this, _, window, cx| {
-                this.new_folder(window, cx)
-            })))
-            .child(tool_button("sftp-upload", "Upload").on_click(cx.listener(|this, _, _, cx| {
-                this.pick_and_upload(false, cx)
-            })))
-            .child(tool_button("sftp-upload-dir", "Upload folder").on_click(cx.listener(|this, _, _, cx| {
-                this.pick_and_upload(true, cx)
-            })))
-            .child(sel(tool_button("sftp-download", "Download")).on_click(cx.listener(|this, _, _, cx| {
-                this.download_selected(cx)
-            })))
-            .child(sel(tool_button("sftp-edit", "Edit")).on_click(cx.listener(|this, _, _, cx| {
-                if let Some(entry) = this.selected_entry().filter(|e| !e.is_dir) {
-                    this.edit(entry, cx);
-                }
-            })))
-            .child(sel(tool_button("sftp-rename", "Rename")).on_click(cx.listener(|this, _, window, cx| {
-                this.rename_selected(window, cx)
-            })))
-            .child(sel(tool_button("sftp-delete", "Delete")).on_click(cx.listener(|this, _, window, cx| {
-                this.delete_selected(window, cx)
-            })))
-            .child(sel(tool_button("sftp-copy-path", "Copy path")).on_click(cx.listener(|this, _, _, cx| {
-                if let Some(entry) = this.selected_entry() {
-                    cx.write_to_clipboard(ClipboardItem::new_string(entry.path));
-                }
-            })))
+            // Navigation
+            .child(icon_button("sftp-up", "arrow-up", "Parent folder", true).on_click(
+                cx.listener(|this, _, _, cx| {
+                    let parent = sftp::parent(&this.cwd);
+                    this.navigate(parent, cx);
+                }),
+            ))
             .child(
-                tool_button(
+                icon_button("sftp-home", "home", "Home folder", true)
+                    .on_click(cx.listener(|this, _, _, cx| this.go_home(cx))),
+            )
+            .child(
+                icon_button("sftp-refresh", "refresh", "Refresh", true)
+                    .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
+            )
+            .child(toolbar_separator())
+            // Into this folder
+            .child(
+                icon_button("sftp-mkdir", "folder-plus", "New folder", true)
+                    .on_click(cx.listener(|this, _, window, cx| this.new_folder(window, cx))),
+            )
+            .child(
+                icon_button("sftp-upload", "upload", "Upload files", true)
+                    .on_click(cx.listener(|this, _, _, cx| this.pick_and_upload(false, cx))),
+            )
+            .child(
+                icon_button("sftp-upload-dir", "folder-up", "Upload folder", true)
+                    .on_click(cx.listener(|this, _, _, cx| this.pick_and_upload(true, cx))),
+            )
+            .child(toolbar_separator())
+            // On the selected item
+            .child(
+                icon_button("sftp-download", "download", "Download", has_selection)
+                    .on_click(cx.listener(|this, _, _, cx| this.download_selected(cx))),
+            )
+            .child(
+                icon_button("sftp-edit", "pencil", "Edit in default app", is_file).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        if let Some(entry) = this.selected_entry().filter(|e| !e.is_dir) {
+                            this.edit(entry, cx);
+                        }
+                    }),
+                ),
+            )
+            .child(
+                icon_button("sftp-rename", "rename", "Rename", has_selection)
+                    .on_click(cx.listener(|this, _, window, cx| this.rename_selected(window, cx))),
+            )
+            .child(
+                icon_button("sftp-copy-path", "copy", "Copy path", has_selection).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        if let Some(entry) = this.selected_entry() {
+                            cx.write_to_clipboard(ClipboardItem::new_string(entry.path));
+                        }
+                    }),
+                ),
+            )
+            .child(
+                icon_button("sftp-delete", "trash", "Delete", has_selection)
+                    .on_click(cx.listener(|this, _, window, cx| this.delete_selected(window, cx))),
+            )
+            .child(toolbar_separator())
+            .child(
+                icon_button(
                     "sftp-hidden",
-                    if self.show_hidden { "Hide dotfiles" } else { "Show dotfiles" },
+                    if self.show_hidden { "eye" } else { "eye-off" },
+                    if self.show_hidden { "Hide hidden files" } else { "Show hidden files" },
+                    true,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.show_hidden = !this.show_hidden;
