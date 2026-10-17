@@ -1,0 +1,89 @@
+//! Small reusable UI pieces.
+
+use gpui::{ElementId, SharedString, Stateful, div, prelude::*, px, Div};
+
+use crate::theme::{self, color};
+
+pub fn button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    primary: bool,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .px_3()
+        .h(px(28.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_sm()
+        .text_sm()
+        .cursor_pointer()
+        .text_color(color(theme::TEXT))
+        .bg(color(if primary { theme::ACCENT } else { theme::PANEL_BG_ALT }))
+        .border_1()
+        .border_color(color(if primary { theme::ACCENT } else { theme::BORDER }))
+        .hover(|s| s.bg(color(if primary { 0x5a9ff7 } else { theme::HOVER_BG })))
+        .child(label.into())
+}
+
+/// A compact toolbar button.
+pub fn tool_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
+    div()
+        .id(id)
+        .px_2()
+        .h(px(24.))
+        .flex()
+        .items_center()
+        .rounded_sm()
+        .text_xs()
+        .cursor_pointer()
+        .text_color(color(theme::TEXT))
+        .hover(|s| s.bg(color(theme::HOVER_BG)))
+        .child(label.into())
+}
+
+/// A tiny folder or file glyph drawn with divs, so no icon font is needed.
+pub fn file_icon(is_dir: bool, is_link: bool) -> Div {
+    let base = if is_dir {
+        div()
+            .w(px(14.))
+            .h(px(10.))
+            .rounded(px(2.))
+            .bg(color(theme::FOLDER))
+    } else {
+        div()
+            .w(px(10.))
+            .h(px(13.))
+            .rounded(px(1.))
+            .border_1()
+            .border_color(color(theme::TEXT_MUTED))
+    };
+    div()
+        .w(px(16.))
+        .flex()
+        .justify_center()
+        .items_center()
+        .child(base.when(is_link, |d| d.border_b_2().border_color(color(theme::ACCENT))))
+}
+
+struct Tooltip(SharedString);
+
+impl Render for Tooltip {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        div()
+            .px_2()
+            .py_1()
+            .text_xs()
+            .bg(color(theme::PANEL_BG_ALT))
+            .border_1()
+            .border_color(color(theme::BORDER))
+            .rounded_sm()
+            .text_color(color(theme::TEXT))
+            .child(self.0.clone())
+    }
+}
+
+pub fn tooltip(text: SharedString, cx: &mut gpui::App) -> gpui::AnyView {
+    cx.new(|_| Tooltip(text)).into()
+}

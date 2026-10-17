@@ -1,0 +1,688 @@
+//! The main window: saved sessions and the SFTP browser on the left, terminal
+//! tabs on the right.
+
+use std::path::PathBuf;
+
+use gpui::{
+    AnyView, App, ClickEvent, Context, DismissEvent, Entity, EventEmitter, Focusable, Render,
+    SharedString, Subscription, Window, div, prelude::*, px, rgba,
+};
+
+use crate::config::{SessionConfig, Store};
+use crate::dialog::Dialog;
+use crate::session_form::{SessionForm, SessionFormEvent};
+use crate::sftp_panel::SftpPanel;
+use crate::ssh::ConnectParams;
+use crate::terminal::{ConnState, TerminalView};
+use crate::text_field::{TextField, TextFieldEvent};
+use crate::theme::{self, color};
+use crate::widgets::{button, tool_button};
+
+const SIDEBAR_WIDTH: f32 = 340.;
+
+#[derive(Clone, Copy, PartialEq)]
+enum SidebarTab {
+    Sessions,
+    Sftp,
+}
+
+struct Tab {
+    terminal: Entity<TerminalView>,
+    sftp: Entity<SftpPanel>,
+    _subscriptions: Vec<Subscription>,
+}
+
+pub struct Workspace {
+    store: Store,
+    selected_session: Option<usize>,
+    tabs: Vec<Tab>,
+    active: Option<usize>,
+    sidebar: SidebarTab,
+    quick_connect: Entity<TextField>,
+    modal: Option<(AnyView, Subscription)>,
+}
+
+impl Workspace {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let quick_connect =
+            cx.new(|cx| TextField::new(cx, 0, "").placeholder("Quick connect: user@host[:port]"));
+        cx.subscribe_in(&quick_connect, window, |this, field, event, window, cx| {
+            if let TextFieldEvent::Submit = event {
+                let text = field.read(cx).text().trim().to_string();
+                if !text.is_empty() {
+                    field.update(cx, |f, cx| f.set_text("", cx));
+                    this.quick_connect(&text, window, cx);
+                }
+            }
+        })
+        .detach();
+
+        Self {
+            store: Store::load(),
+            selected_session: None,
+            tabs: Vec::new(),
+            active: None,
+            sidebar: SidebarTab::Sessions,
+            quick_connect,
+            modal: None,
+        }
+    }
+
+    // ---- modals -------------------------------------------------------------
+
+    fn show_modal<V>(&mut self, view: Entity<V>, window: &mut Window, cx: &mut Context<Self>)
+    where
+        V: Render + EventEmitter<DismissEvent>,
+    {
+        let subscription = cx.subscribe_in(&view, window, |this, _, _: &DismissEvent, window, cx| {
+            this.modal = None;
+            this.focus_active(window, cx);
+            cx.notify();
+        });
+        self.modal = Some((view.into(), subscription));
+        cx.notify();
+    }
+
+    pub fn confirm(
+        &mut self,
+        title: impl Into<SharedString>,
+        message: impl Into<SharedString>,
+        confirm_label: impl Into<SharedString>,
+        on_close: impl FnOnce(bool, &mut Window, &mut App) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.confirm_inner(title.into(), message.into(), confirm_label.into(), false, on_close, window, cx);
+    }
+
+    pub fn confirm_danger(
+        &mut self,
+        title: impl Into<SharedString>,
+        message: impl Into<SharedString>,
+        confirm_label: impl Into<SharedString>,
+        on_close: impl FnOnce(bool, &mut Window, &mut App) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.confirm_inner(title.into(), message.into(), confirm_label.into(), true, on_close, window, cx);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn confirm_inner(
+        &mut self,
+        title: SharedString,
+        message: SharedString,
+        confirm_label: SharedString,
+        danger: bool,
+        on_close: impl FnOnce(bool, &mut Window, &mut App) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let dialog = cx.new(|cx| {
+            Dialog::new(
+                title,
+                message,
+                None,
+                confirm_label,
+                danger,
+                Box::new(move |result, window, cx| on_close(result.is_some(), window, cx)),
+                window,
+                cx,
+            )
+        });
+        self.show_modal(dialog, window, cx);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn prompt_text(
+        &mut self,
+        title: impl Into<SharedString>,
+        message: impl Into<SharedString>,
+        initial: String,
+        masked: bool,
+        confirm_label: impl Into<SharedString>,
+        on_close: impl FnOnce(Option<String>, &mut Window, &mut App) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (title, message, confirm_label) = (title.into(), message.into(), confirm_label.into());
+        let dialog = cx.new(|cx| {
+            Dialog::new(
+                title,
+                message,
+                Some((initial, masked)),
+                confirm_label,
+                false,
+                Box::new(on_close),
+                window,
+                cx,
+            )
+        });
+        self.show_modal(dialog, window, cx);
+    }
+
+    fn open_session_form(
+        &mut self,
+        index: Option<usize>,
+        session: SessionConfig,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let form = cx.new(|cx| SessionForm::new(index, session, false, window, cx));
+        cx.subscribe_in(&form, window, |this, _, event: &SessionFormEvent, window, cx| match event {
+            SessionFormEvent::Save { index, session } => {
+                this.save_session(*index, session.clone(), cx);
+            }
+            SessionFormEvent::Connect {
+                index,
+                session,
+                password,
+            } => {
+                if index.is_some() {
+                    this.save_session(*index, session.clone(), cx);
+                }
+                this.open_connection(session.clone(), password.clone(), window, cx);
+            }
+        })
+        .detach();
+        self.show_modal(form, window, cx);
+    }
+
+    // ---- sessions ------------------------------------------------------------
+
+    fn save_session(&mut self, index: Option<usize>, session: SessionConfig, cx: &mut Context<Self>) {
+        match index.filter(|i| *i < self.store.sessions.len()) {
+            Some(i) => self.store.sessions[i] = session,
+            None => {
+                self.store.sessions.push(session);
+                self.selected_session = Some(self.store.sessions.len() - 1);
+            }
+        }
+        if let Err(err) = self.store.save() {
+            log::error!("saving sessions failed: {err:#}");
+        }
+        cx.notify();
+    }
+
+    fn delete_session(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(session) = self.store.sessions.get(index) else { return };
+        let this = cx.entity().downgrade();
+        self.confirm_danger(
+            "Delete session",
+            format!("Delete the saved session \"{}\"?", session.display_name()),
+            "Delete",
+            move |confirmed, _, cx| {
+                if !confirmed {
+                    return;
+                }
+                this.update(cx, |this, cx| {
+                    if index < this.store.sessions.len() {
+                        this.store.sessions.remove(index);
+                        this.selected_session = None;
+                        if let Err(err) = this.store.save() {
+                            log::error!("saving sessions failed: {err:#}");
+                        }
+                        cx.notify();
+                    }
+                })
+                .ok();
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn quick_connect(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let (user, rest) = match text.split_once('@') {
+            Some((user, rest)) => (user.to_string(), rest),
+            None => (String::new(), text),
+        };
+        let (host, port) = match rest.rsplit_once(':') {
+            Some((host, port)) if port.parse::<u16>().is_ok() => (host.to_string(), port.parse().unwrap()),
+            _ => (rest.to_string(), 22),
+        };
+        let session = SessionConfig {
+            host,
+            port,
+            username: user,
+            ..Default::default()
+        };
+        if session.username.is_empty() {
+            // Need at least a user name; let the form ask for it.
+            self.open_session_form(None, session, window, cx);
+        } else {
+            self.open_connection(session, None, window, cx);
+        }
+    }
+
+    fn open_connection(
+        &mut self,
+        session: SessionConfig,
+        password: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let workspace = cx.entity().downgrade();
+        let sftp = cx.new(|cx| SftpPanel::new(workspace.clone(), window, cx));
+        let params = ConnectParams {
+            host: session.host.clone(),
+            port: session.port,
+            username: session.username.clone(),
+            password,
+            key_path: session.key_path.as_ref().map(PathBuf::from),
+            known_hosts: None,
+            cols: 80,
+            rows: 24,
+        };
+        let sftp_weak = sftp.downgrade();
+        let terminal = cx.new(|cx| {
+            TerminalView::new(
+                session.display_name(),
+                params,
+                session.start_dir.clone(),
+                sftp_weak,
+                workspace,
+                window,
+                cx,
+            )
+        });
+        let subscriptions = vec![
+            cx.observe(&terminal, |_, _, cx| cx.notify()),
+            cx.subscribe(&terminal, |_, _, _, cx| cx.notify()),
+        ];
+        self.tabs.push(Tab {
+            terminal,
+            sftp,
+            _subscriptions: subscriptions,
+        });
+        self.active = Some(self.tabs.len() - 1);
+        self.sidebar = SidebarTab::Sftp;
+        self.focus_active(window, cx);
+        cx.notify();
+    }
+
+    fn focus_active(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(tab) = self.active.and_then(|i| self.tabs.get(i)) {
+            window.focus(&tab.terminal.focus_handle(cx));
+        }
+    }
+
+    fn activate_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if index < self.tabs.len() {
+            self.active = Some(index);
+            self.focus_active(window, cx);
+            cx.notify();
+        }
+    }
+
+    fn close_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if index >= self.tabs.len() {
+            return;
+        }
+        let tab = self.tabs.remove(index);
+        tab.terminal.update(cx, |t, _| t.disconnect());
+        self.active = match self.active {
+            _ if self.tabs.is_empty() => None,
+            Some(active) if active > index => Some(active - 1),
+            Some(active) => Some(active.min(self.tabs.len() - 1)),
+            None => None,
+        };
+        if self.tabs.is_empty() {
+            self.sidebar = SidebarTab::Sessions;
+        }
+        self.focus_active(window, cx);
+        cx.notify();
+    }
+
+    // ---- rendering ---------------------------------------------------------------
+
+    fn render_sidebar_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let tab = |id: &'static str, label: &'static str, which: SidebarTab, current: SidebarTab| {
+            let active = which == current;
+            div()
+                .id(id)
+                .flex_1()
+                .h(px(32.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_sm()
+                .cursor_pointer()
+                .border_b_2()
+                .border_color(color(if active { theme::ACCENT } else { theme::PANEL_BG }))
+                .text_color(color(if active { theme::TEXT } else { theme::TEXT_MUTED }))
+                .hover(|s| s.text_color(color(theme::TEXT)))
+                .child(label)
+        };
+        div()
+            .flex()
+            .border_b_1()
+            .border_color(color(theme::BORDER))
+            .child(
+                tab("side-sessions", "Sessions", SidebarTab::Sessions, self.sidebar).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.sidebar = SidebarTab::Sessions;
+                        cx.notify();
+                    }),
+                ),
+            )
+            .child(
+                tab("side-sftp", "SFTP browser", SidebarTab::Sftp, self.sidebar).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.sidebar = SidebarTab::Sftp;
+                        cx.notify();
+                    }),
+                ),
+            )
+    }
+
+    fn render_sessions(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let selected = self.selected_session;
+        div()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .child(div().p_2().child(self.quick_connect.clone()))
+            .child(
+                div()
+                    .flex()
+                    .gap_0p5()
+                    .px_1()
+                    .pb_1()
+                    .child(tool_button("sess-new", "New").on_click(cx.listener(|this, _, window, cx| {
+                        this.open_session_form(None, SessionConfig { port: 22, ..Default::default() }, window, cx)
+                    })))
+                    .child(tool_button("sess-connect", "Connect").on_click(cx.listener(|this, _, window, cx| {
+                        if let Some(session) = this.selected_session.and_then(|i| this.store.sessions.get(i)) {
+                            this.open_connection(session.clone(), None, window, cx);
+                        }
+                    })))
+                    .child(tool_button("sess-edit", "Edit").on_click(cx.listener(|this, _, window, cx| {
+                        if let Some(i) = this.selected_session
+                            && let Some(session) = this.store.sessions.get(i).cloned()
+                        {
+                            this.open_session_form(Some(i), session, window, cx);
+                        }
+                    })))
+                    .child(tool_button("sess-delete", "Delete").on_click(cx.listener(|this, _, window, cx| {
+                        if let Some(i) = this.selected_session {
+                            this.delete_session(i, window, cx);
+                        }
+                    }))),
+            )
+            .child(
+                div()
+                    .id("session-list")
+                    .flex_1()
+                    .overflow_y_scroll()
+                    .border_t_1()
+                    .border_color(color(theme::BORDER))
+                    .when(self.store.sessions.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .p_4()
+                                .text_sm()
+                                .text_color(color(theme::TEXT_MUTED))
+                                .child("No saved sessions yet. Click New to add one."),
+                        )
+                    })
+                    .children(self.store.sessions.iter().enumerate().map(|(i, session)| {
+                        let is_selected = selected == Some(i);
+                        div()
+                            .id(("session", i))
+                            .px_3()
+                            .py_1p5()
+                            .flex()
+                            .flex_col()
+                            .cursor_pointer()
+                            .when(is_selected, |d| d.bg(color(theme::SELECTED_BG)))
+                            .when(!is_selected, |d| d.hover(|s| s.bg(color(theme::HOVER_BG))))
+                            .child(div().text_sm().child(session.display_name()))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(color(theme::TEXT_MUTED))
+                                    .child(session.target()),
+                            )
+                            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                                this.selected_session = Some(i);
+                                if event.click_count() >= 2
+                                    && let Some(session) = this.store.sessions.get(i).cloned()
+                                {
+                                    this.open_connection(session, None, window, cx);
+                                }
+                                cx.notify();
+                            }))
+                    })),
+            )
+    }
+
+    fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = match self.sidebar {
+            SidebarTab::Sessions => self.render_sessions(cx).into_any_element(),
+            SidebarTab::Sftp => match self.active.and_then(|i| self.tabs.get(i)) {
+                Some(tab) => div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .px_2()
+                            .pt_1()
+                            .text_xs()
+                            .text_color(color(theme::TEXT_MUTED))
+                            .child(tab.terminal.read(cx).label.clone()),
+                    )
+                    .child(div().flex_1().min_h_0().child(tab.sftp.clone()))
+                    .into_any_element(),
+                None => div()
+                    .p_4()
+                    .text_sm()
+                    .text_color(color(theme::TEXT_MUTED))
+                    .child("Open an SSH session to browse its files here.")
+                    .into_any_element(),
+            },
+        };
+        div()
+            .w(px(SIDEBAR_WIDTH))
+            .h_full()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .bg(color(theme::PANEL_BG))
+            .border_r_1()
+            .border_color(color(theme::BORDER))
+            .child(self.render_sidebar_tabs(cx))
+            .child(content)
+    }
+
+    fn render_tab_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("tab-bar")
+            .h(px(34.))
+            .flex()
+            .flex_shrink_0()
+            .items_end()
+            .overflow_x_scroll()
+            .bg(color(theme::PANEL_BG))
+            .border_b_1()
+            .border_color(color(theme::BORDER))
+            .children(self.tabs.iter().enumerate().map(|(i, tab)| {
+                let terminal = tab.terminal.read(cx);
+                let active = self.active == Some(i);
+                let dot = match terminal.state {
+                    ConnState::Connecting => 0xd29922,
+                    ConnState::Connected => theme::SUCCESS,
+                    ConnState::Closed => theme::DANGER,
+                };
+                let mut title = terminal.title();
+                if title.chars().count() > 28 {
+                    title = title.chars().take(27).collect::<String>() + "…";
+                }
+                div()
+                    .id(("tab", i))
+                    .h(px(30.))
+                    .px_3()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .text_sm()
+                    .cursor_pointer()
+                    .border_r_1()
+                    .border_color(color(theme::BORDER))
+                    .when(active, |d| d.bg(color(theme::TERM_BG)).border_t_2().border_color(color(theme::ACCENT)))
+                    .when(!active, |d| d.text_color(color(theme::TEXT_MUTED)).hover(|s| s.bg(color(theme::HOVER_BG))))
+                    .child(div().size(px(8.)).rounded_full().bg(color(dot)))
+                    .child(title)
+                    .child(
+                        div()
+                            .id(("tab-close", i))
+                            .px_1()
+                            .rounded_sm()
+                            .text_color(color(theme::TEXT_MUTED))
+                            .hover(|s| s.bg(color(theme::HOVER_BG)).text_color(color(theme::TEXT)))
+                            .child("×")
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.close_tab(i, window, cx);
+                            })),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| this.activate_tab(i, window, cx)))
+            }))
+            .child(
+                div()
+                    .id("tab-new")
+                    .h(px(30.))
+                    .px_3()
+                    .flex()
+                    .items_center()
+                    .text_color(color(theme::TEXT_MUTED))
+                    .cursor_pointer()
+                    .hover(|s| s.text_color(color(theme::TEXT)))
+                    .child("+")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_session_form(None, SessionConfig { port: 22, ..Default::default() }, window, cx)
+                    })),
+            )
+    }
+
+    fn render_welcome(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_4()
+            .bg(color(theme::TERM_BG))
+            .child(div().text_2xl().font_weight(gpui::FontWeight::SEMIBOLD).child("CrossTerm"))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(color(theme::TEXT_MUTED))
+                    .child("SSH terminal with a built-in SFTP browser"),
+            )
+            .child(
+                button("welcome-new", "New SSH session", true).on_click(cx.listener(|this, _, window, cx| {
+                    this.open_session_form(None, SessionConfig { port: 22, ..Default::default() }, window, cx)
+                })),
+            )
+            .children(self.store.sessions.iter().take(8).enumerate().map(|(i, session)| {
+                div()
+                    .id(("welcome-session", i))
+                    .text_sm()
+                    .text_color(color(theme::ACCENT))
+                    .cursor_pointer()
+                    .hover(|s| s.underline())
+                    .child(format!("{}  ({})", session.display_name(), session.target()))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if let Some(session) = this.store.sessions.get(i).cloned() {
+                            this.open_connection(session, None, window, cx);
+                        }
+                    }))
+            }))
+    }
+
+    fn render_status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let text = match self.active.and_then(|i| self.tabs.get(i)) {
+            Some(tab) => {
+                let terminal = tab.terminal.read(cx);
+                let state = match terminal.state {
+                    ConnState::Connecting => "connecting",
+                    ConnState::Connected => "connected",
+                    ConnState::Closed => "disconnected",
+                };
+                let p = &terminal.params;
+                format!("{}@{}:{} — {state}", p.username, p.host, p.port)
+            }
+            None => format!("{} saved session(s)", self.store.sessions.len()),
+        };
+        div()
+            .h(px(22.))
+            .px_2()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .justify_between()
+            .text_xs()
+            .text_color(color(theme::TEXT_MUTED))
+            .bg(color(theme::PANEL_BG))
+            .border_t_1()
+            .border_color(color(theme::BORDER))
+            .child(text)
+            .child("Select = copy · Right-click = paste")
+    }
+}
+
+impl Render for Workspace {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let main = match self.active.and_then(|i| self.tabs.get(i)) {
+            Some(tab) => div().flex_1().min_h_0().child(tab.terminal.clone()).into_any_element(),
+            None => div().flex_1().min_h_0().child(self.render_welcome(cx)).into_any_element(),
+        };
+
+        div()
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(color(theme::BG))
+            .text_color(color(theme::TEXT))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .child(self.render_sidebar(cx))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(self.render_tab_bar(cx))
+                            .child(main),
+                    ),
+            )
+            .child(self.render_status_bar(cx))
+            .when_some(self.modal.as_ref(), |d, (view, _)| {
+                d.child(
+                    div()
+                        .id("modal-overlay")
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(rgba(0x00000099))
+                        // Swallow clicks so the UI underneath is inert.
+                        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(view.clone()),
+                )
+            })
+    }
+}
