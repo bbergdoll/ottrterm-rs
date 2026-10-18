@@ -23,8 +23,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "target/release/$BIN_NAME" "$APP/Contents/MacOS/$BIN_NAME"
 
 ICON_KEY=""
-if [[ -f assets/macos/AppIcon.icns ]]; then
-    cp assets/macos/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+if [[ -f assets/app-icons/macos/ottrterm-rs.icns ]]; then
+    cp assets/app-icons/macos/ottrterm-rs.icns "$APP/Contents/Resources/AppIcon.icns"
     ICON_KEY="<key>CFBundleIconFile</key><string>AppIcon</string>"
 fi
 
