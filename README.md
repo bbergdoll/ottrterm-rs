@@ -3,6 +3,8 @@
 A cross-platform (Windows, Linux, macOS) SSH client in the spirit of MobaXterm,
 written in Rust with [gpui](https://gpui.rs).
 
+This is a vibe-coded project, built to learn about [Claude](https://claude.com) and gpui.
+
 ## Features
 
 - **Saved SSH sessions**: host, port, user, private key, and start folder.
@@ -12,7 +14,8 @@ written in Rust with [gpui](https://gpui.rs).
   own files. **Forget password** removes it, and deleting a session does too. If a saved
   password stops working, you're asked for the new one.
 - **Quick connect**: type `user@host[:port]` in the sidebar.
-- **Tabbed terminals**: xterm-256color emulation (alacritty_terminal), 10k lines of scrollback.
+- **Tabbed terminals**: xterm-256color emulation from [Alacritty](https://alacritty.org)'s
+  terminal engine (`alacritty_terminal`), 10k lines of scrollback.
   Selecting text copies it, right-click pastes, and Ctrl+Shift+C/V (Cmd+C/V on macOS) also work.
 - **SFTP browser that follows the active tab**: it uses the same authenticated
   connection as the terminal, so you never log in twice.
@@ -30,10 +33,6 @@ written in Rust with [gpui](https://gpui.rs).
 Sessions are stored in `sessions.json` in your platform's config folder:
 `%APPDATA%\OttrTerm\OttrTerm\config` (Windows), `~/.config/ottrterm` (Linux), or
 `~/Library/Application Support/dev.OttrTerm.OttrTerm` (macOS).
-
-OttrTerm was first called CrossTerm. On first start it copies sessions from the old
-CrossTerm folder, and it moves a password saved under the old name the first time
-that login is used.
 
 ## Building
 
@@ -85,6 +84,18 @@ CI builds Windows, Linux, and macOS binaries on every push.
 | `src/workspace.rs` | Main window: sidebar, tabs, modals |
 | `src/session_form.rs`, `src/dialog.rs`, `src/text_field.rs` | Forms and inputs |
 
+## Built with
+
+- [gpui](https://gpui.rs), the UI framework from the Zed editor (Apache-2.0)
+- [alacritty_terminal](https://github.com/alacritty/alacritty), the terminal emulation
+  library behind Alacritty (Apache-2.0). OttrTerm uses it as a library; it does not
+  include Alacritty's own code or UI.
+- [russh](https://github.com/warp-tech/russh) and [russh-sftp](https://github.com/AspectUnk/russh-sftp)
+  for SSH and SFTP
+
 ## License
 
 MIT. Copyright (c) 2026 Brant Bergdoll. See [LICENSE](LICENSE).
+
+The libraries OttrTerm uses keep their own licenses, all of which allow use in an
+MIT-licensed project (mostly MIT and/or Apache-2.0).
