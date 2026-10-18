@@ -10,8 +10,8 @@
 
 use gpui::{
     AnyElement, Bounds, BoxShadow, Context, CursorStyle, Decorations, HitboxBehavior, Hsla,
-    MouseButton, MouseMoveEvent, Pixels, Point, ResizeEdge, Size, Tiling, Window, canvas, div,
-    img, point, prelude::*, px, transparent_black,
+    ImageSource, MouseButton, MouseMoveEvent, Pixels, Point, ResizeEdge, Resource, Size, Tiling,
+    Window, WindowAppearance, canvas, div, img, point, prelude::*, px, transparent_black,
 };
 
 use crate::assets::APP_ICON;
@@ -23,6 +23,37 @@ use crate::workspace::Workspace;
 const RESIZE_MARGIN: Pixels = px(10.);
 const CORNER_RADIUS: Pixels = px(8.);
 const TITLEBAR_HEIGHT: Pixels = px(36.);
+
+/// Title bar colors, following the desktop's light or dark style like the
+/// title bars the system draws for other apps.
+struct TitlebarColors {
+    bg: u32,
+    border: u32,
+    text: u32,
+    button: u32,
+    button_hover: u32,
+}
+
+impl TitlebarColors {
+    fn for_appearance(appearance: WindowAppearance) -> Self {
+        match appearance {
+            WindowAppearance::Light | WindowAppearance::VibrantLight => Self {
+                bg: 0xebebed,
+                border: 0xd4d4d8,
+                text: 0x2e3036,
+                button: 0xdcdce0,
+                button_hover: 0xcacacf,
+            },
+            WindowAppearance::Dark | WindowAppearance::VibrantDark => Self {
+                bg: theme::PANEL_BG,
+                border: theme::BORDER,
+                text: theme::TEXT,
+                button: theme::PANEL_BG_ALT,
+                button_hover: theme::HOVER_BG,
+            },
+        }
+    }
+}
 
 impl Workspace {
     /// Wraps the window content in a drawn frame when the system provides none.
@@ -113,6 +144,7 @@ impl Workspace {
         let controls = window.window_controls();
         let maximized = window.is_maximized();
         let title = self.window_title(cx);
+        let colors = TitlebarColors::for_appearance(window.appearance());
 
         div()
             .id("titlebar")
@@ -123,9 +155,10 @@ impl Workspace {
             .justify_between()
             .pl_3()
             .pr_1p5()
-            .bg(color(theme::PANEL_BG))
+            .bg(color(colors.bg))
             .border_b_1()
-            .border_color(color(theme::BORDER))
+            .border_color(color(colors.border))
+            .text_color(color(colors.text))
             .when(!(tiling.top || tiling.left), |d| d.rounded_tl(CORNER_RADIUS))
             .when(!(tiling.top || tiling.right), |d| d.rounded_tr(CORNER_RADIUS))
             // Start a system move only once the pointer actually drags, so a
@@ -161,7 +194,13 @@ impl Workspace {
                     .gap_2()
                     .min_w_0()
                     .overflow_hidden()
-                    .child(img(APP_ICON).size(px(18.)).flex_shrink_0())
+                    .child(
+                        // Spelled out: as a plain string gpui would take the
+                        // name for a URL and try to download it.
+                        img(ImageSource::Resource(Resource::Embedded(APP_ICON.into())))
+                            .size(px(18.))
+                            .flex_shrink_0(),
+                    )
                     .child(
                         div()
                             .text_sm()
@@ -178,7 +217,7 @@ impl Workspace {
                     .gap_1()
                     .flex_shrink_0()
                     .when(controls.minimize, |d| {
-                        d.child(caption_button("win-min", "window-minimize", "Minimize", false).on_click(
+                        d.child(caption_button("win-min", "window-minimize", "Minimize", false, &colors).on_click(
                             |_, window, cx| {
                                 cx.stop_propagation();
                                 window.minimize_window();
@@ -191,14 +230,14 @@ impl Workspace {
                         } else {
                             ("window-maximize", "Maximize")
                         };
-                        d.child(caption_button("win-max", icon, label, false).on_click(
+                        d.child(caption_button("win-max", icon, label, false, &colors).on_click(
                             |_, window, cx| {
                                 cx.stop_propagation();
                                 window.zoom_window();
                             },
                         ))
                     })
-                    .child(caption_button("win-close", "window-close", "Close", true).on_click(
+                    .child(caption_button("win-close", "window-close", "Close", true, &colors).on_click(
                         |_, window, cx| {
                             cx.stop_propagation();
                             window.remove_window();
@@ -214,7 +253,9 @@ fn caption_button(
     icon: &'static str,
     label: &'static str,
     is_close: bool,
+    colors: &TitlebarColors,
 ) -> gpui::Stateful<gpui::Div> {
+    let hover = if is_close { theme::DANGER } else { colors.button_hover };
     div()
         .id(id)
         .size(px(26.))
@@ -222,11 +263,11 @@ fn caption_button(
         .flex()
         .items_center()
         .justify_center()
-        .bg(color(theme::PANEL_BG_ALT))
-        .hover(move |s| s.bg(color(if is_close { theme::DANGER } else { theme::HOVER_BG })))
+        .bg(color(colors.button))
+        .hover(move |s| s.bg(color(hover)))
         // Keep presses here from starting a window drag.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(icon_image(icon, 14., theme::TEXT))
+        .child(icon_image(icon, 14., colors.text))
         .tooltip(move |_, cx| tooltip(label.into(), cx))
 }
 

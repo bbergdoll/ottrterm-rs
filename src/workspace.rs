@@ -51,6 +51,8 @@ impl Workspace {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let quick_connect =
             cx.new(|cx| TextField::new(cx, 0, "").placeholder("Quick connect: user@host[:port]"));
+        // The drawn title bar follows the desktop's light / dark style.
+        cx.observe_window_appearance(window, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&quick_connect, window, |this, field, event, window, cx| {
             if let TextFieldEvent::Submit = event {
                 let text = field.read(cx).text().trim().to_string();
@@ -767,7 +769,7 @@ Its saved password, if any, is also removed from the {}.",
             .border_t_1()
             .border_color(color(theme::BORDER))
             .child(text)
-            .child("Select = copy · Right-click = paste")
+            .child(concat!("Select = copy · Right-click = paste · v", env!("CARGO_PKG_VERSION")))
     }
 }
 
