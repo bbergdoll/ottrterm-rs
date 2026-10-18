@@ -57,6 +57,25 @@ jobs:
         with:
           name: ottrterm-windows-x64-msix
           path: target/msix/*.msix
+      # Once packaging/windows/store-identity.json holds the Partner Center
+      # identity, also build the package to upload to the Microsoft Store.
+      - name: Package MSIX for the Microsoft Store
+        id: store
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $identity = Get-Content packaging/windows/store-identity.json -Raw | ConvertFrom-Json
+          if (-not $identity.IdentityName) {
+            Write-Host "No Store identity yet; skipping."
+            exit 0
+          }
+          ./scripts/package-msix.ps1 -Store
+          "built=true" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows' && steps.store.outputs.built == 'true'
+        with:
+          name: ottrterm-windows-x64-store-msix
+          path: target/msix/store/*.msix
       - name: Package for Linux
         if: runner.os == 'Linux'
         run: |

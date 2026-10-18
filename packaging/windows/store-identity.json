@@ -1,0 +1,6 @@
+{
+  "_comment": "Copy these three values from Partner Center > OttrTerm > Product management > Product identity. They are public (they appear in every Store package), so committing them is fine. While IdentityName is empty, no Store package is built.",
+  "IdentityName": "",
+  "Publisher": "",
+  "PublisherDisplayName": ""
+}

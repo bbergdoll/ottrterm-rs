@@ -14,6 +14,10 @@
   With none of these the package is left unsigned (fine for Store upload,
   which re-signs it).
 
+  -Store builds the package for Microsoft Store upload instead: the identity
+  comes from packaging\windows\store-identity.json (copied from Partner
+  Center), it is never signed, and it goes to target\msix\store\.
+
 .EXAMPLE
   cargo build --release; ./scripts/package-msix.ps1 -DevCertificate
 #>
@@ -24,12 +28,31 @@ param(
     [string]$IdentityName = 'BrantBergdoll.OttrTerm',
     [string]$CertificatePath,
     [string]$CertificatePassword,
-    [switch]$DevCertificate
+    [switch]$DevCertificate,
+    [switch]$Store
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
+$out = Join-Path $root 'target\msix'
+
+if ($Store) {
+    $identity = Get-Content (Join-Path $root 'packaging\windows\store-identity.json') -Raw | ConvertFrom-Json
+    foreach ($field in 'IdentityName', 'Publisher', 'PublisherDisplayName') {
+        if (-not $identity.$field) {
+            throw "packaging\windows\store-identity.json has no $field yet. Copy it from Partner Center > Product identity."
+        }
+    }
+    $IdentityName = $identity.IdentityName
+    $Publisher = $identity.Publisher
+    $PublisherDisplayName = $identity.PublisherDisplayName
+    # The Store signs packages itself, so the upload is left unsigned.
+    $CertificatePath = $null
+    $DevCertificate = $false
+    $env:MSIX_CERT_BASE64 = $null
+    $out = Join-Path $out 'store'
+}
 $exe = Join-Path $root 'target\release\ottrterm-rs.exe'
 if (-not (Test-Path $exe)) { throw "Missing $exe. Run 'cargo build --release' first." }
 
@@ -49,7 +72,6 @@ $makeappx = Join-Path $tools 'makeappx.exe'
 $makepri = Join-Path $tools 'makepri.exe'
 $signtool = Join-Path $tools 'signtool.exe'
 
-$out = Join-Path $root 'target\msix'
 $layout = Join-Path $out 'layout'
 if (Test-Path $layout) { Remove-Item $layout -Recurse -Force }
 New-Item -ItemType Directory -Force -Path (Join-Path $layout 'Assets') | Out-Null
@@ -157,6 +179,10 @@ if ($CertificatePath) {
     if ($signFailed) { throw 'signtool sign failed (does the certificate subject match -Publisher?)' }
     Write-Host "Signed $msix"
 } else {
-    Write-Warning "Left $msix unsigned; Windows will not install it until it is signed."
+    if ($Store) {
+        Write-Host "Ready to upload to Partner Center (the Store signs it)."
+    } else {
+        Write-Warning "Left $msix unsigned; Windows will not install it until it is signed."
+    }
 }
 Write-Host "Built $msix (version $version)"
