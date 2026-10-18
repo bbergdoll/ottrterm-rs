@@ -15,11 +15,12 @@ mod terminal;
 mod text_field;
 mod theme;
 mod widgets;
+mod window_frame;
 mod workspace;
 
 use gpui::{
     App, Application, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds,
-    WindowOptions, actions, prelude::*, px, size,
+    WindowDecorations, WindowOptions, actions, prelude::*, px, size,
 };
 
 use workspace::Workspace;
@@ -55,6 +56,9 @@ fn main() {
                 }),
                 window_min_size: Some(size(px(720.), px(420.))),
                 app_id: Some("dev.ottrterm.OttrTerm".into()),
+                // Ask for the system's title bar. Where there is none (GNOME on
+                // Wayland), gpui falls back and we draw our own (window_frame.rs).
+                window_decorations: Some(WindowDecorations::Server),
                 ..Default::default()
             },
             |window, cx| cx.new(|cx| Workspace::new(window, cx)),

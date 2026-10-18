@@ -41,6 +41,10 @@ pub struct Workspace {
     sidebar: SidebarTab,
     quick_connect: Entity<TextField>,
     modal: Option<(AnyView, Subscription)>,
+    /// Left button went down on the drawn title bar (see `window_frame`).
+    pub(crate) titlebar_pressed: bool,
+    /// Last title given to the OS window, to avoid resetting it every frame.
+    os_title: String,
 }
 
 impl Workspace {
@@ -66,6 +70,16 @@ impl Workspace {
             sidebar: SidebarTab::Sessions,
             quick_connect,
             modal: None,
+            titlebar_pressed: false,
+            os_title: String::new(),
+        }
+    }
+
+    /// "OttrTerm", or "<active tab> — OttrTerm".
+    pub(crate) fn window_title(&self, cx: &App) -> String {
+        match self.active.and_then(|i| self.tabs.get(i)) {
+            Some(tab) => format!("{} — OttrTerm", tab.terminal.read(cx).title()),
+            None => "OttrTerm".to_string(),
         }
     }
 
@@ -758,13 +772,19 @@ Its saved password, if any, is also removed from the {}.",
 }
 
 impl Render for Workspace {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let title = self.window_title(cx);
+        if title != self.os_title {
+            window.set_window_title(&title);
+            self.os_title = title;
+        }
+
         let main = match self.active.and_then(|i| self.tabs.get(i)) {
             Some(tab) => div().flex_1().min_h_0().child(tab.terminal.clone()).into_any_element(),
             None => div().flex_1().min_h_0().child(self.render_welcome(cx)).into_any_element(),
         };
 
-        div()
+        let app = div()
             .relative()
             .size_full()
             .flex()
@@ -804,6 +824,7 @@ impl Render for Workspace {
                         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .child(view.clone()),
                 )
-            })
+            });
+        self.render_window_frame(app.into_any_element(), window, cx)
     }
 }

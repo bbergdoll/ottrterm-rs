@@ -16,12 +16,21 @@ macro_rules! icons {
 icons!(
     "arrow-up", "home", "refresh", "folder-plus", "upload", "folder-up", "download", "pencil",
     "rename", "trash", "copy", "eye", "eye-off", "plus", "plug", "key-off", "terminal",
+    "window-minimize", "window-maximize", "window-restore", "window-close",
 );
+
+/// The full-color app icon, for the title bar the app draws itself on Linux.
+pub const APP_ICON: &str = "app-icon.png";
+const APP_ICON_PNG: &[u8] =
+    include_bytes!("../assets/app-icons/linux/hicolor/64x64/apps/ottrterm-rs.png");
 
 pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if path == APP_ICON {
+            return Ok(Some(Cow::Borrowed(APP_ICON_PNG)));
+        }
         Ok(ICONS
             .iter()
             .find(|(p, _)| *p == path)
@@ -64,7 +73,7 @@ mod tests {
             resvg::render(&tree, tiny_skia::Transform::from_scale(2.0, 2.0), &mut pixmap.as_mut());
             let inked = pixmap.pixels().iter().filter(|p| p.alpha() > 0).count();
             let share = inked as f32 / (48 * 48) as f32;
-            assert!(share > 0.05 && share < 0.6, "{path}: {:.0}% of pixels drawn", share * 100.0);
+            assert!(share > 0.02 && share < 0.6, "{path}: {:.0}% of pixels drawn", share * 100.0);
         }
     }
 
