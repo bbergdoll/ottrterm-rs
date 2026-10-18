@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=OttrTerm
+GenericName=SSH Client
+Comment=SSH terminal with a built-in SFTP browser
+Exec=ottrterm-rs
+Icon=ottrterm-rs
+Terminal=false
+Categories=Network;RemoteAccess;
+Keywords=ssh;sftp;terminal;remote;
+StartupNotify=true
+StartupWMClass=dev.ottrterm.OttrTerm

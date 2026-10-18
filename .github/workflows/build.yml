@@ -14,13 +14,14 @@ jobs:
         include:
           - os: windows-latest
             artifact: ottrterm-windows-x64
-            binary: target/release/ottrterm-rs.exe
+            path: target/release/ottrterm-rs.exe
           - os: ubuntu-latest
             artifact: ottrterm-linux-x64
-            binary: target/release/ottrterm-rs
+            # Tarball with the binary, icons, menu entry and install.sh.
+            path: ottrterm-rs-linux-x64.tar.gz
           - os: macos-latest
             artifact: ottrterm-macos-arm64
-            binary: target/release/ottrterm-rs
+            path: target/release/ottrterm-rs
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -33,10 +34,34 @@ jobs:
           sudo apt-get install -y build-essential pkg-config cmake \
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev \
             libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev \
-            libasound2-dev libssl-dev libzstd-dev
+            libasound2-dev libssl-dev libzstd-dev desktop-file-utils
       - run: cargo test --release --locked
       - run: cargo build --release --locked
+      - name: Check the Windows resources are embedded
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $info = (Get-Item target/release/ottrterm-rs.exe).VersionInfo
+          if ($info.ProductName -ne 'OttrTerm') { throw "icon/version resources were not embedded" }
+      - name: Package for Linux
+        if: runner.os == 'Linux'
+        run: |
+          desktop-file-validate assets/app-icons/linux/dev.ottrterm.OttrTerm.desktop
+          d=ottrterm-rs-linux-x64
+          install -Dm755 target/release/ottrterm-rs "$d/bin/ottrterm-rs"
+          install -Dm755 scripts/install-linux.sh "$d/install.sh"
+          install -Dm644 assets/app-icons/linux/dev.ottrterm.OttrTerm.desktop             "$d/share/applications/dev.ottrterm.OttrTerm.desktop"
+          mkdir -p "$d/share/icons"
+          cp -r assets/app-icons/linux/hicolor "$d/share/icons/"
+          cp LICENSE README.md "$d/"
+          tar czf "$d.tar.gz" "$d"
+          # Smoke-test the installer from the package into a scratch prefix.
+          tar xzf "$d.tar.gz" -C "$RUNNER_TEMP"
+          PREFIX="$RUNNER_TEMP/prefix" "$RUNNER_TEMP/$d/install.sh"
+          test -x "$RUNNER_TEMP/prefix/bin/ottrterm-rs"
+          test -f "$RUNNER_TEMP/prefix/share/icons/hicolor/256x256/apps/ottrterm-rs.png"
+          desktop-file-validate "$RUNNER_TEMP/prefix/share/applications/dev.ottrterm.OttrTerm.desktop"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
-          path: ${{ matrix.binary }}
+          path: ${{ matrix.path }}

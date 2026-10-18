@@ -31,3 +31,6 @@ resvg = "=0.45.1"
 # this pin once gpui depends on a newer xattr.
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "=0.2.189"
+
+[build-dependencies]
+embed-resource = "3.0.12"

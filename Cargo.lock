@@ -4442,6 +4442,7 @@ dependencies = [
  "anyhow",
  "async-channel 2.5.0",
  "directories",
+ "embed-resource",
  "env_logger",
  "gpui",
  "keyring",

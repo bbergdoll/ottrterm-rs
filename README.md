@@ -45,6 +45,15 @@ On macOS, `scripts/bundle-macos.sh` builds a signed `target/release/bundle/OttrT
 It signs with your first code-signing identity; set `SIGN_IDENTITY` to choose one, or
 `SIGN_IDENTITY=-` for an ad-hoc signature.
 
+On Windows, the app icon and version details are built into `ottrterm-rs.exe` (see `build.rs`).
+
+On Linux, desktops show an app's icon only once it is installed with a menu entry. After
+`cargo build --release`, run `scripts/install-linux.sh` (per user, into `~/.local`), or
+`sudo PREFIX=/usr/local scripts/install-linux.sh` for everyone. The CI download for Linux is
+a `.tar.gz` that includes the same script as `install.sh`. Add `--uninstall` to remove it.
+
+App icons for every platform are in `assets/app-icons/`.
+
 ### End-to-end tests
 
 `cargo test` always runs the unit tests. The SSH/SFTP end-to-end tests also run when
