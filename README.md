@@ -45,6 +45,16 @@ It signs with your first code-signing identity; set `SIGN_IDENTITY` to choose on
 `SIGN_IDENTITY=-` for an ad-hoc signature.
 
 On Windows, the app icon and version details are built into `ottrterm-rs.exe` (see `build.rs`).
+`scripts/package-msix.ps1` packages it as `target\msix\OttrTerm_<version>_x64.msix` (it needs
+the Windows SDK, and runs in CI). Windows only installs signed MSIX packages, and the
+certificate's subject must be `CN=Brant Bergdoll`:
+
+- **Your own certificate:** `-CertificatePath cert.pfx -CertificatePassword ...`, or in CI
+  the repository secrets `MSIX_CERT_BASE64` (the .pfx, base64) and `MSIX_CERT_PASSWORD`.
+- **Testing:** `-DevCertificate` signs with a new self-signed certificate and saves
+  `OttrTerm-test.cer` next to the package. To install, import that .cer once into
+  *Local Machine → Trusted People* (needs admin).
+- **Microsoft Store:** upload the unsigned package; the Store signs it.
 
 On Linux, desktops show an app's icon only once it is installed with a menu entry. After
 `cargo build --release`, run `scripts/install-linux.sh` (per user, into `~/.local`), or
