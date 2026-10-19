@@ -103,6 +103,11 @@ CI builds Windows, Linux, and macOS binaries on every push.
 - [russh](https://github.com/warp-tech/russh) and [russh-sftp](https://github.com/AspectUnk/russh-sftp)
   for SSH and SFTP
 
+## Privacy
+
+OttrTerm collects nothing and only connects to the SSH servers you choose. See
+[docs/PRIVACY.md](docs/PRIVACY.md).
+
 ## License
 
 MIT. Copyright (c) 2026 Brant Bergdoll. See [LICENSE](LICENSE).
