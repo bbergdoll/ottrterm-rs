@@ -210,15 +210,19 @@ impl Workspace {
         self.show_modal(dialog, window, cx);
     }
 
+    /// Opens the session form. With `remember` set, Connect also saves the
+    /// session (adding it to the list if it is new); quick connect leaves it
+    /// unset so ad hoc logins aren't saved.
     fn open_session_form(
         &mut self,
         index: Option<usize>,
         session: SessionConfig,
+        remember: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let form = cx.new(|cx| SessionForm::new(index, session, false, window, cx));
-        cx.subscribe_in(&form, window, |this, _, event: &SessionFormEvent, window, cx| match event {
+        cx.subscribe_in(&form, window, move |this, _, event: &SessionFormEvent, window, cx| match event {
             SessionFormEvent::Save { index, session } => {
                 this.save_session(*index, session.clone(), cx);
             }
@@ -227,7 +231,7 @@ impl Workspace {
                 session,
                 password,
             } => {
-                if index.is_some() {
+                if remember {
                     this.save_session(*index, session.clone(), cx);
                 }
                 this.open_connection(session.clone(), password.clone(), window, cx);
@@ -350,7 +354,7 @@ Its saved password, if any, is also removed from the {}.",
         };
         if session.username.is_empty() {
             // Need at least a user name; let the form ask for it.
-            self.open_session_form(None, session, window, cx);
+            self.open_session_form(None, session, false, window, cx);
         } else {
             self.open_connection(session, None, window, cx);
         }
@@ -495,7 +499,7 @@ Its saved password, if any, is also removed from the {}.",
                     .pb_1()
                     .child(icon_button("sess-new", "plus", "New session", true).on_click(
                         cx.listener(|this, _, window, cx| {
-                            this.open_session_form(None, SessionConfig { port: 22, ..Default::default() }, window, cx)
+                            this.open_session_form(None, SessionConfig { port: 22, ..Default::default() }, true, window, cx)
                         }),
                     ))
                     .child(toolbar_separator())
@@ -511,7 +515,7 @@ Its saved password, if any, is also removed from the {}.",
                             if let Some(i) = this.selected_session
                                 && let Some(session) = this.store.sessions.get(i).cloned()
                             {
-                                this.open_session_form(Some(i), session, window, cx);
+                                this.open_session_form(Some(i), session, true, window, cx);
                             }
                         }),
                     ))
@@ -521,7 +525,7 @@ Its saved password, if any, is also removed from the {}.",
                                 this.selected_session.and_then(|i| this.store.sessions.get(i)).cloned()
                             {
                                 session.name = format!("{} (copy)", session.display_name());
-                                this.open_session_form(None, session, window, cx);
+                                this.open_session_form(None, session, true, window, cx);
                             }
                         }),
                     ))
@@ -700,7 +704,7 @@ Its saved password, if any, is also removed from the {}.",
                     .child(icon_image("plus", 14., theme::TEXT_MUTED))
                     .tooltip(|_, cx| crate::widgets::tooltip("New session".into(), cx))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_session_form(None, SessionConfig { port: 22, ..Default::default() }, window, cx)
+                        this.open_session_form(None, SessionConfig { port: 22, ..Default::default() }, true, window, cx)
                     })),
             )
     }
@@ -723,7 +727,7 @@ Its saved password, if any, is also removed from the {}.",
             )
             .child(
                 button("welcome-new", "New SSH session", true).on_click(cx.listener(|this, _, window, cx| {
-                    this.open_session_form(None, SessionConfig { port: 22, ..Default::default() }, window, cx)
+                    this.open_session_form(None, SessionConfig { port: 22, ..Default::default() }, true, window, cx)
                 })),
             )
             .children(self.store.sessions.iter().take(8).enumerate().map(|(i, session)| {
