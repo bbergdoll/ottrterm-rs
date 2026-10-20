@@ -29,6 +29,7 @@ pub struct SessionForm {
     key_path: Entity<TextField>,
     password: Entity<TextField>,
     start_dir: Entity<TextField>,
+    folder: Entity<TextField>,
     error: Option<SharedString>,
 }
 
@@ -70,6 +71,7 @@ impl SessionForm {
             key_path: field(5, session.key_path.clone().unwrap_or_default(), "default: ~/.ssh/id_*", false),
             start_dir: field(6, session.start_dir.clone().unwrap_or_default(), "home directory", false),
             name: field(7, session.name.clone(), "optional display name", false),
+            folder: field(8, session.folder.clone().unwrap_or_default(), "none: top level", false),
             error: None,
         };
         let focus = if focus_password {
@@ -123,6 +125,7 @@ impl SessionForm {
             username,
             key_path: optional(text(&self.key_path, cx)),
             start_dir: optional(text(&self.start_dir, cx)),
+            folder: optional(text(&self.folder, cx)),
         })
     }
 
@@ -221,6 +224,7 @@ impl Render for SessionForm {
             ))
             .child(row("Start folder", self.start_dir.clone()))
             .child(row("Name", self.name.clone()))
+            .child(row("Folder", self.folder.clone()))
             .when_some(self.error.clone(), |d, error| {
                 d.child(div().text_sm().text_color(color(theme::DANGER)).child(error))
             })

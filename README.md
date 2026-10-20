@@ -8,6 +8,11 @@ This is a vibe-coded project, built to learn about [Claude](https://claude.com) 
 ## Features
 
 - **Saved SSH sessions**: host, port, user, private key, and start folder.
+- **Folders**: organize saved sessions into folders. Drag a session onto a folder (or set
+  its Folder field) to file it; drop it outside any folder to move it back to the top level.
+- **Export and import**: save your sessions and folders to a JSON file, and import one on
+  another machine. Importing merges: sessions you already have are skipped. Exports never
+  contain passwords or private key paths.
 - **Optional password saving**: after you log in with a typed password, OttrTerm asks
   whether to save it. A saved password goes only to the OS credential store (Windows
   Credential Manager, macOS Keychain, or the Secret Service on Linux), never to OttrTerm's
