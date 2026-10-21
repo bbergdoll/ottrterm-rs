@@ -1095,7 +1095,7 @@ Its saved password, if any, is also removed from the {}.",
             .border_t_1()
             .border_color(color(theme::BORDER))
             .child(text)
-            .child(concat!("Select = copy · Right-click = paste · v", env!("CARGO_PKG_VERSION")))
+            .child(concat!("Select = copy · Right-click = copy selection or paste · v", env!("CARGO_PKG_VERSION")))
     }
 }
 

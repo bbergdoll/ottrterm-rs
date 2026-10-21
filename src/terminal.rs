@@ -345,6 +345,10 @@ impl TerminalView {
         }
     }
 
+    fn has_selection(&self) -> bool {
+        self.term.selection_to_string().is_some_and(|t| !t.is_empty())
+    }
+
     fn scroll_to_bottom(&mut self) {
         if self.term.grid().display_offset() != 0 {
             self.term.scroll_display(Scroll::Bottom);
@@ -717,9 +721,16 @@ impl Render for TerminalView {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|this, _, window, cx| {
-                    // MobaXterm behaviour: right click pastes.
+                    // Right click (or a two-finger trackpad click) copies the
+                    // selection if there is one, otherwise it pastes.
                     window.focus(&this.focus);
-                    this.paste(cx);
+                    if this.has_selection() {
+                        this.copy_selection(cx);
+                        this.term.selection = None;
+                        cx.notify();
+                    } else {
+                        this.paste(cx);
+                    }
                 }),
             )
             .on_scroll_wheel(cx.listener(Self::on_scroll))

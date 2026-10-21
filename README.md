@@ -21,7 +21,8 @@ This is a vibe-coded project, built to learn about [Claude](https://claude.com) 
 - **Quick connect**: type `user@host[:port]` in the sidebar.
 - **Tabbed terminals**: xterm-256color emulation from [Alacritty](https://alacritty.org)'s
   terminal engine (`alacritty_terminal`), 10k lines of scrollback.
-  Selecting text copies it, right-click pastes, and Ctrl+Shift+C/V (Cmd+C/V on macOS) also work.
+  Selecting text copies it. Right-click (or a two-finger trackpad click) copies the selection
+  if there is one and pastes otherwise. Ctrl+Shift+C/V (Cmd+C/V on macOS) also work.
 - **SFTP browser that follows the active tab**: it uses the same authenticated
   connection as the terminal, so you never log in twice.
   - Browse, go up or home, type a path, show or hide dotfiles
