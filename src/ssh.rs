@@ -19,6 +19,10 @@ use russh_sftp::client::SftpSession;
 use crate::secrets;
 use tokio::sync::oneshot;
 
+/// How often an idle connection is pinged, and how long a ping may go unanswered
+/// before the connection is considered dead.
+const KEEPALIVE: Duration = Duration::from_secs(30);
+
 pub fn runtime() -> &'static tokio::runtime::Runtime {
     static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
     RUNTIME.get_or_init(|| {
@@ -77,6 +81,9 @@ impl std::fmt::Debug for ConnectParams {
 
 pub enum SshEvent {
     Status(String),
+    /// Text the server sent during login. Tailscale SSH puts the URL of its
+    /// browser check here and holds the login open until it is completed.
+    Banner(String),
     /// The server's host key is not in known_hosts; the user must decide.
     HostKeyUnknown {
         host: String,
@@ -195,6 +202,15 @@ impl client::Handler for Handler {
         }
         Ok(accepted)
     }
+
+    async fn auth_banner(
+        &mut self,
+        banner: &str,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        self.events.send(SshEvent::Banner(banner.to_owned())).await.ok();
+        Ok(())
+    }
 }
 
 async fn run(
@@ -209,10 +225,11 @@ async fn run(
         )))
         .await?;
 
-    let config = Arc::new(client::Config {
-        keepalive_interval: Some(Duration::from_secs(30)),
-        ..Default::default()
-    });
+    // russh's own keepalive is left off: in russh 0.64 its timer, once it fires
+    // before login completes, is never re-armed and the session task spins at
+    // 100% CPU. A slow login (e.g. Tailscale SSH waiting on a browser check)
+    // triggers that, so `run` pings the server itself after login instead.
+    let config = Arc::new(client::Config::default());
     let known_hosts = match params.known_hosts.clone() {
         Some(path) => path,
         None => directories::BaseDirs::new()
@@ -263,6 +280,8 @@ async fn run(
         .await?;
 
     let (mut reader, writer) = channel.split();
+    let mut keepalive = tokio::time::interval_at(tokio::time::Instant::now() + KEEPALIVE, KEEPALIVE);
+    keepalive.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tokio::select! {
             msg = reader.wait() => match msg {
@@ -279,6 +298,11 @@ async fn run(
                 Ok(SshCommand::Resize { cols, rows }) => writer.window_change(cols, rows, 0, 0).await?,
                 Ok(SshCommand::Close) | Err(_) => break,
             },
+            _ = keepalive.tick() => {
+                if tokio::time::timeout(KEEPALIVE, session.send_ping()).await.is_err() {
+                    bail!("the server stopped responding");
+                }
+            }
         }
     }
 
@@ -308,19 +332,24 @@ fn default_key_files() -> Vec<PathBuf> {
 }
 
 enum Login {
+    /// The server let us in without credentials (Tailscale SSH does this).
+    NoAuth,
     Key,
     /// `stored` is true when the password came from the credential store.
     Password { stored: bool },
 }
 
-/// Tries, in order: the configured key (or the default ~/.ssh keys), password
-/// (typed, or else saved in the credential store), then keyboard-interactive
-/// answering every prompt with the password.
+/// Tries, in order: no credentials at all, the configured key (or the default
+/// ~/.ssh keys), password (typed, or else saved in the credential store), then
+/// keyboard-interactive answering every prompt with the password.
 async fn authenticate(
     session: &mut client::Handle<Handler>,
     params: &ConnectParams,
 ) -> Result<Login> {
     let user = params.username.clone();
+    if session.authenticate_none(user.clone()).await?.success() {
+        return Ok(Login::NoAuth);
+    }
     let rsa_hash = session.best_supported_rsa_hash().await?.flatten();
 
     let (key_files, explicit) = match &params.key_path {

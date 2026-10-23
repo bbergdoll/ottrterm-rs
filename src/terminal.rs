@@ -176,6 +176,37 @@ impl TerminalView {
     fn handle_ssh_event(&mut self, event: SshEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             SshEvent::Status(status) => self.print(&format!("\x1b[90m{status}\x1b[0m\r\n")),
+            SshEvent::Banner(banner) => {
+                let text = banner.replace("\r\n", "\n").replace('\n', "\r\n");
+                self.print(&text);
+                if !text.ends_with('\n') {
+                    self.print("\r\n");
+                }
+                // The terminal has no clickable links, so offer to open the
+                // login page (e.g. Tailscale SSH's check) in the browser.
+                if let Some(url) = banner
+                    .split_whitespace()
+                    .find(|word| word.starts_with("https://"))
+                    .map(str::to_owned)
+                {
+                    self.workspace
+                        .update(cx, |ws, cx| {
+                            ws.confirm(
+                                "Server login link",
+                                format!("The server asks you to visit:\n\n{url}"),
+                                "Open in browser",
+                                move |accepted, _, cx| {
+                                    if accepted {
+                                        cx.open_url(&url);
+                                    }
+                                },
+                                window,
+                                cx,
+                            )
+                        })
+                        .ok();
+                }
+            }
             SshEvent::HostKeyUnknown {
                 host,
                 fingerprint,
