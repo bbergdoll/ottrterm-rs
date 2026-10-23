@@ -722,9 +722,9 @@ fn key_to_bytes(ks: &Keystroke, mode: TermMode) -> Option<Vec<u8>> {
 
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let font = theme::mono_font();
-        let font_size = theme::mono_font_size();
         let text_system = window.text_system();
+        let font = theme::mono_font(text_system);
+        let font_size = theme::mono_font_size();
         let font_id = text_system.resolve_font(&font);
         let cell_width = text_system
             .advance(font_id, font_size, 'm')

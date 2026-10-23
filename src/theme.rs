@@ -1,6 +1,8 @@
 //! Colors and fonts shared by the UI.
 
-use gpui::{Font, Hsla, Pixels, Rgba, font, px, rgb};
+use std::sync::OnceLock;
+
+use gpui::{Font, Hsla, Pixels, Rgba, TextSystem, font, px, rgb};
 
 pub const BG: u32 = 0x1e1f22;
 pub const PANEL_BG: u32 = 0x25272b;
@@ -54,16 +56,47 @@ pub fn xterm_256(index: u8) -> u32 {
     }
 }
 
-pub fn mono_font() -> Font {
-    #[cfg(target_os = "windows")]
-    let family = "Consolas";
-    #[cfg(target_os = "macos")]
-    let family = "Menlo";
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let family = "DejaVu Sans Mono";
-    font(family)
+/// Terminal font families in order of preference. Linux distros ship different
+/// monospace fonts (Fedora has no DejaVu), and gpui falls back to a proportional
+/// font when a family is missing, so the first installed one is used.
+#[cfg(target_os = "windows")]
+const MONO_FAMILIES: &[&str] = &["Consolas"];
+#[cfg(target_os = "macos")]
+const MONO_FAMILIES: &[&str] = &["Menlo"];
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+const MONO_FAMILIES: &[&str] = &[
+    "DejaVu Sans Mono",
+    "Adwaita Mono",
+    "Noto Sans Mono",
+    "Liberation Mono",
+    "Ubuntu Mono",
+];
+
+pub fn mono_font(text_system: &TextSystem) -> Font {
+    static FAMILY: OnceLock<&'static str> = OnceLock::new();
+    font(*FAMILY.get_or_init(|| pick_mono_family(&text_system.all_font_names())))
+}
+
+fn pick_mono_family(installed: &[String]) -> &'static str {
+    MONO_FAMILIES
+        .iter()
+        .copied()
+        .find(|family| installed.iter().any(|name| name == family))
+        .unwrap_or(MONO_FAMILIES[0])
 }
 
 pub fn mono_font_size() -> Pixels {
     px(14.)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mono_family_is_first_installed_or_default() {
+        assert_eq!(pick_mono_family(&[]), MONO_FAMILIES[0]);
+        let last = MONO_FAMILIES[MONO_FAMILIES.len() - 1];
+        assert_eq!(pick_mono_family(&["Arial".into(), last.into()]), last);
+    }
 }
