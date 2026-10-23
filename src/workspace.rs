@@ -9,6 +9,7 @@ use gpui::{
     PathPromptOptions, Render, SharedString, Subscription, Window, div, prelude::*, px, rgba,
 };
 
+use crate::serial::SerialSettings;
 use crate::config::{SessionConfig, Store, clean_folder};
 use crate::dialog::Dialog;
 use crate::secrets;
@@ -77,7 +78,7 @@ pub struct Workspace {
 impl Workspace {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let quick_connect =
-            cx.new(|cx| TextField::new(cx, 0, "").placeholder("Quick connect: user@host[:port]"));
+            cx.new(|cx| TextField::new(cx, 0, "").placeholder("Quick connect: user@host[:port] or COM3"));
         // The drawn title bar follows the desktop's light / dark style.
         cx.observe_window_appearance(window, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&quick_connect, window, |this, field, event, window, cx| {
@@ -311,8 +312,9 @@ Its saved password, if any, is also removed from the {}.",
                     if index < this.store.sessions.len() {
                         let removed = this.store.sessions.remove(index);
                         // Other bookmarks for the same login keep using the password.
-                        let account = removed.account();
-                        if !this.store.sessions.iter().any(|s| s.account() == account) {
+                        if let Some(account) = removed.account()
+                            && !this.store.sessions.iter().any(|s| s.account().as_ref() == Some(&account))
+                        {
                             cx.background_spawn(async move {
                                 if let Err(err) = secrets::delete(&account) {
                                     log::warn!("{err:#}");
@@ -336,7 +338,9 @@ Its saved password, if any, is also removed from the {}.",
 
     fn forget_password(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(session) = self.store.sessions.get(index) else { return };
-        let account = session.account();
+        let Some(account) = session.account() else {
+            return self.inform("Forget password", "Serial sessions have no password.", window, cx);
+        };
         let this = cx.entity().downgrade();
         self.confirm_danger(
             "Forget password",
@@ -563,6 +567,26 @@ Its saved password, if any, is also removed from the {}.",
     }
 
     fn quick_connect(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // "COM3", "/dev/ttyUSB0", optionally "@9600": a serial port.
+        let (device, baud) = match text.rsplit_once('@') {
+            Some((device, baud)) if baud.parse::<u32>().is_ok() => (device, baud.parse().ok()),
+            _ => (text, None),
+        };
+        if looks_like_serial_port(device) {
+            let mut settings = SerialSettings {
+                port: device.to_string(),
+                ..Default::default()
+            };
+            if let Some(baud) = baud {
+                settings.baud_rate = baud;
+            }
+            let session = SessionConfig {
+                serial: Some(settings),
+                ..Default::default()
+            };
+            return self.open_connection(session, None, window, cx);
+        }
+
         let (user, rest) = match text.split_once('@') {
             Some((user, rest)) => (user.to_string(), rest),
             None => (String::new(), text),
@@ -594,6 +618,7 @@ Its saved password, if any, is also removed from the {}.",
     ) {
         let workspace = cx.entity().downgrade();
         let sftp = cx.new(|cx| SftpPanel::new(workspace.clone(), window, cx));
+        let is_serial = session.serial.is_some();
         let params = ConnectParams {
             host: session.host.clone(),
             port: session.port,
@@ -610,6 +635,7 @@ Its saved password, if any, is also removed from the {}.",
             TerminalView::new(
                 session.display_name(),
                 params,
+                session.serial.clone(),
                 session.start_dir.clone(),
                 sftp_weak,
                 workspace,
@@ -627,7 +653,9 @@ Its saved password, if any, is also removed from the {}.",
             _subscriptions: subscriptions,
         });
         self.active = Some(self.tabs.len() - 1);
-        self.sidebar = SidebarTab::Sftp;
+        if !is_serial {
+            self.sidebar = SidebarTab::Sftp;
+        }
         self.focus_active(window, cx);
         cx.notify();
     }
@@ -909,7 +937,11 @@ Its saved password, if any, is also removed from the {}.",
             .when(is_selected, |d| d.bg(color(theme::SELECTED_BG)))
             .when(!is_selected, |d| d.hover(|s| s.bg(color(theme::HOVER_BG))))
             .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
-            .child(icon_image("terminal", 16., theme::ACCENT))
+            .child(icon_image(
+                if session.serial.is_some() { "serial-port" } else { "terminal" },
+                16.,
+                theme::ACCENT,
+            ))
             .child(
                 div()
                     .flex()
@@ -1077,8 +1109,7 @@ Its saved password, if any, is also removed from the {}.",
                     ConnState::Connected => "connected",
                     ConnState::Closed => "disconnected",
                 };
-                let p = &terminal.params;
-                format!("{}@{}:{} — {state}", p.username, p.host, p.port)
+                format!("{} — {state}", terminal.target())
             }
             None => format!("{} saved session(s)", self.store.sessions.len()),
         };
@@ -1154,5 +1185,29 @@ impl Render for Workspace {
                 )
             });
         self.render_window_frame(app.into_any_element(), window, cx)
+    }
+}
+
+/// `COM3`, `/dev/ttyUSB0`, `/dev/cu.usbserial-1410`, … as typed into quick connect.
+fn looks_like_serial_port(text: &str) -> bool {
+    let upper = text.to_ascii_uppercase();
+    let com = upper
+        .strip_prefix("COM")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    com || text.starts_with("/dev/tty") || text.starts_with("/dev/cu.")
+}
+
+#[cfg(test)]
+mod quick_connect_tests {
+    use super::looks_like_serial_port;
+
+    #[test]
+    fn serial_ports_are_recognized() {
+        for port in ["COM3", "com12", "/dev/ttyUSB0", "/dev/ttyACM1", "/dev/cu.usbserial-1410"] {
+            assert!(looks_like_serial_port(port), "{port}");
+        }
+        for host in ["comet", "COM", "router.local", "user@COM3host", "/dev/null"] {
+            assert!(!looks_like_serial_port(host), "{host}");
+        }
     }
 }

@@ -1,0 +1,369 @@
+//! Serial port sessions: settings, port discovery, and the connection.
+//!
+//! A serial connection speaks the same channel protocol as SSH
+//! ([`SshCommand`] in, [`SshEvent`] out), so a terminal tab drives either the
+//! same way. Serial I/O is blocking, so each connection gets two plain
+//! threads (reader and writer) rather than the async SSH runtime.
+
+use std::io::{ErrorKind, Read, Write};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use crate::ssh::{Connection, SshCommand, SshEvent};
+
+/// Baud rates offered in the picker; any other rate can be typed in.
+pub const COMMON_BAUD_RATES: [u32; 12] = [
+    300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600,
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Parity {
+    None,
+    Odd,
+    Even,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FlowControl {
+    None,
+    /// XON/XOFF
+    Software,
+    /// RTS/CTS
+    Hardware,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SerialSettings {
+    /// `COM3` on Windows, `/dev/ttyUSB0` on Linux, `/dev/cu.usbserial-…` on macOS.
+    pub port: String,
+    pub baud_rate: u32,
+    /// 5 to 8.
+    pub data_bits: u8,
+    /// 1 or 2.
+    pub stop_bits: u8,
+    pub parity: Parity,
+    pub flow_control: FlowControl,
+}
+
+impl Default for SerialSettings {
+    /// 115200 baud, 8 data bits, no parity, 1 stop bit, no flow control.
+    fn default() -> Self {
+        Self {
+            port: String::new(),
+            baud_rate: 115_200,
+            data_bits: 8,
+            stop_bits: 1,
+            parity: Parity::None,
+            flow_control: FlowControl::None,
+        }
+    }
+}
+
+impl SerialSettings {
+    /// The usual shorthand, e.g. `115200 8N1`.
+    pub fn summary(&self) -> String {
+        let parity = match self.parity {
+            Parity::None => 'N',
+            Parity::Odd => 'O',
+            Parity::Even => 'E',
+        };
+        let flow = match self.flow_control {
+            FlowControl::None => "",
+            FlowControl::Software => " XON/XOFF",
+            FlowControl::Hardware => " RTS/CTS",
+        };
+        format!("{} {}{}{}{}", self.baud_rate, self.data_bits, parity, self.stop_bits, flow)
+    }
+
+    /// Everything except the port, back to [`Default`].
+    pub fn reset_line_settings(&mut self) {
+        *self = Self {
+            port: std::mem::take(&mut self.port),
+            ..Self::default()
+        };
+    }
+}
+
+/// A port found on this machine.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PortInfo {
+    pub name: String,
+    /// What the device says it is, e.g. "FT232R USB UART (FTDI)".
+    pub description: String,
+}
+
+/// Lists serial ports on this machine, sorted by name.
+pub fn available_ports() -> Vec<PortInfo> {
+    let ports = match serialport::available_ports() {
+        Ok(ports) => ports,
+        Err(err) => {
+            log::warn!("could not list serial ports: {err}");
+            return Vec::new();
+        }
+    };
+    let names: Vec<String> = ports.iter().map(|p| p.port_name.clone()).collect();
+    let mut found: Vec<PortInfo> = ports
+        .into_iter()
+        // macOS lists each device twice; /dev/cu.* is the one for connecting out.
+        .filter(|p| {
+            !p.port_name
+                .strip_prefix("/dev/tty.")
+                .is_some_and(|rest| names.contains(&format!("/dev/cu.{rest}")))
+        })
+        .map(|p| {
+            let description = describe(&p.port_type);
+            // Windows appends the port name, e.g. "USB Serial (COM3)".
+            let description = description
+                .strip_suffix(&format!(" ({})", p.port_name))
+                .map(str::to_string)
+                .unwrap_or(description);
+            PortInfo { description, name: p.port_name }
+        })
+        .collect();
+    found.sort_by(|a, b| natural_key(&a.name).cmp(&natural_key(&b.name)));
+    found
+}
+
+fn describe(kind: &serialport::SerialPortType) -> String {
+    use serialport::SerialPortType::*;
+    match kind {
+        UsbPort(usb) => {
+            let product = usb.product.clone().unwrap_or_else(|| "USB serial".into());
+            match &usb.manufacturer {
+                Some(maker) if !product.contains(maker.as_str()) => format!("{product} ({maker})"),
+                _ => product,
+            }
+        }
+        PciPort => "Built-in serial port".into(),
+        BluetoothPort => "Bluetooth".into(),
+        Unknown => String::new(),
+    }
+}
+
+/// Sorts COM2 before COM10.
+fn natural_key(name: &str) -> (String, u64) {
+    let digits = name.len() - name.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+    let (prefix, number) = name.split_at(name.len() - digits);
+    (prefix.to_lowercase(), number.parse().unwrap_or(0))
+}
+
+fn open(settings: &SerialSettings) -> serialport::Result<Box<dyn serialport::SerialPort>> {
+    let data_bits = match settings.data_bits {
+        5 => serialport::DataBits::Five,
+        6 => serialport::DataBits::Six,
+        7 => serialport::DataBits::Seven,
+        _ => serialport::DataBits::Eight,
+    };
+    let stop_bits = match settings.stop_bits {
+        2 => serialport::StopBits::Two,
+        _ => serialport::StopBits::One,
+    };
+    let parity = match settings.parity {
+        Parity::None => serialport::Parity::None,
+        Parity::Odd => serialport::Parity::Odd,
+        Parity::Even => serialport::Parity::Even,
+    };
+    let flow = match settings.flow_control {
+        FlowControl::None => serialport::FlowControl::None,
+        FlowControl::Software => serialport::FlowControl::Software,
+        FlowControl::Hardware => serialport::FlowControl::Hardware,
+    };
+    serialport::new(&settings.port, settings.baud_rate)
+        .data_bits(data_bits)
+        .stop_bits(stop_bits)
+        .parity(parity)
+        .flow_control(flow)
+        // Short read timeout so the reader notices when the tab closes.
+        .timeout(Duration::from_millis(100))
+        .open()
+}
+
+/// Turns an open failure into advice the user can act on.
+fn explain(settings: &SerialSettings, err: &serialport::Error) -> String {
+    let port = &settings.port;
+    match err.kind() {
+        serialport::ErrorKind::NoDevice => {
+            format!("{port} was not found. Check the cable, then refresh the port list.")
+        }
+        serialport::ErrorKind::Io(ErrorKind::PermissionDenied) if cfg!(target_os = "linux") => format!(
+            "No permission to open {port}. Add yourself to the dialout group \
+             (sudo usermod -aG dialout $USER), then log out and back in."
+        ),
+        serialport::ErrorKind::Io(ErrorKind::PermissionDenied) => {
+            format!("{port} is in use by another program, or access was denied.")
+        }
+        _ => format!("Could not open {port}: {err}"),
+    }
+}
+
+pub fn connect(settings: SerialSettings) -> Connection {
+    let (event_tx, event_rx) = async_channel::unbounded();
+    let (cmd_tx, cmd_rx) = async_channel::unbounded::<SshCommand>();
+
+    std::thread::Builder::new()
+        .name("serial-read".into())
+        .spawn(move || {
+            let _ = event_tx.send_blocking(SshEvent::Status(format!(
+                "Opening {} at {}…",
+                settings.port,
+                settings.summary()
+            )));
+            let mut port = match open(&settings) {
+                Ok(port) => port,
+                Err(err) => {
+                    let _ = event_tx.send_blocking(SshEvent::Closed(Some(explain(&settings, &err))));
+                    return;
+                }
+            };
+            let mut writer = match port.try_clone() {
+                Ok(writer) => writer,
+                Err(err) => {
+                    let _ = event_tx.send_blocking(SshEvent::Closed(Some(explain(&settings, &err))));
+                    return;
+                }
+            };
+            if event_tx
+                .send_blocking(SshEvent::Connected {
+                    sftp: None,
+                    offer_save_password: false,
+                })
+                .is_err()
+            {
+                return;
+            }
+
+            // Writer: everything typed goes straight to the port.
+            let stop = Arc::new(AtomicBool::new(false));
+            let writer_stop = stop.clone();
+            let writer_events = event_tx.clone();
+            let _ = std::thread::Builder::new()
+                .name("serial-write".into())
+                .spawn(move || {
+                    while let Ok(cmd) = cmd_rx.recv_blocking() {
+                        match cmd {
+                            SshCommand::Input(bytes) => {
+                                if let Err(err) = writer.write_all(&bytes).and_then(|()| writer.flush()) {
+                                    if !writer_stop.load(Ordering::Relaxed) {
+                                        let _ = writer_events.send_blocking(SshEvent::Closed(Some(
+                                            format!("Lost the serial port: {err}"),
+                                        )));
+                                    }
+                                    break;
+                                }
+                            }
+                            // A serial line has no window size.
+                            SshCommand::Resize { .. } => {}
+                            SshCommand::Close => break,
+                        }
+                    }
+                    writer_stop.store(true, Ordering::Relaxed);
+                });
+
+            // Reader: until the tab closes or the device goes away.
+            let mut buf = [0u8; 4096];
+            let ended = loop {
+                if stop.load(Ordering::Relaxed) {
+                    break None;
+                }
+                match port.read(&mut buf) {
+                    Ok(0) => {}
+                    Ok(n) => {
+                        if event_tx.send_blocking(SshEvent::Data(buf[..n].to_vec())).is_err() {
+                            stop.store(true, Ordering::Relaxed);
+                            return;
+                        }
+                    }
+                    Err(err) if err.kind() == ErrorKind::TimedOut || err.kind() == ErrorKind::Interrupted => {}
+                    Err(err) => break Some(format!("Lost the serial port: {err}")),
+                }
+            };
+            stop.store(true, Ordering::Relaxed);
+            let _ = event_tx.send_blocking(SshEvent::Closed(ended));
+        })
+        .expect("failed to start serial thread");
+
+    Connection {
+        commands: cmd_tx,
+        events: event_rx,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_and_summary() {
+        let s = SerialSettings::default();
+        assert_eq!(s.summary(), "115200 8N1");
+        let custom = SerialSettings {
+            port: "COM3".into(),
+            baud_rate: 9600,
+            data_bits: 7,
+            stop_bits: 2,
+            parity: Parity::Even,
+            flow_control: FlowControl::Hardware,
+        };
+        assert_eq!(custom.summary(), "9600 7E2 RTS/CTS");
+    }
+
+    #[test]
+    fn reset_keeps_the_port() {
+        let mut s = SerialSettings {
+            port: "/dev/ttyUSB0".into(),
+            baud_rate: 9600,
+            data_bits: 7,
+            stop_bits: 2,
+            parity: Parity::Odd,
+            flow_control: FlowControl::Software,
+        };
+        s.reset_line_settings();
+        assert_eq!(s, SerialSettings { port: "/dev/ttyUSB0".into(), ..Default::default() });
+    }
+
+    #[test]
+    fn ports_sort_naturally() {
+        let mut names = vec!["COM10", "COM2", "COM1", "/dev/ttyUSB10", "/dev/ttyUSB2"];
+        names.sort_by_key(|n| natural_key(n));
+        assert_eq!(names, ["/dev/ttyUSB2", "/dev/ttyUSB10", "COM1", "COM2", "COM10"]);
+    }
+
+    #[test]
+    fn missing_settings_fields_get_defaults() {
+        let s: SerialSettings = serde_json::from_str(r#"{"port":"COM4"}"#).unwrap();
+        assert_eq!(s, SerialSettings { port: "COM4".into(), ..Default::default() });
+    }
+
+    #[test]
+    fn opening_a_missing_port_reports_an_error() {
+        let conn = connect(SerialSettings {
+            port: if cfg!(windows) { "COM250".into() } else { "/dev/ottrterm-no-such-port".into() },
+            ..Default::default()
+        });
+        let mut saw_close = None;
+        while let Ok(event) = conn.events.recv_blocking() {
+            if let SshEvent::Closed(err) = event {
+                saw_close = Some(err);
+                break;
+            }
+        }
+        let err = saw_close.expect("closed").expect("with an error");
+        assert!(err.contains("COM250") || err.contains("no-such-port"), "{err}");
+    }
+}
+
+#[cfg(test)]
+mod port_list {
+    /// Prints the ports found on this machine: `cargo test list_ports -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn list_ports() {
+        for port in super::available_ports() {
+            println!("{:<20} {}", port.name, port.description);
+        }
+    }
+}

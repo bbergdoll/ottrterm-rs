@@ -17,6 +17,7 @@ icons!(
     "arrow-up", "home", "refresh", "folder-plus", "upload", "folder-up", "download", "pencil",
     "rename", "trash", "copy", "eye", "eye-off", "plus", "plug", "key-off", "terminal",
     "window-minimize", "window-maximize", "window-restore", "window-close",
+    "chevron-down", "chevron-right", "serial-port",
 );
 
 /// The full-color app icon, for the title bar the app draws itself on Linux.

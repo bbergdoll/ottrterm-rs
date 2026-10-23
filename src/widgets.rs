@@ -123,3 +123,38 @@ pub fn icon_image(name: &'static str, size: f32, tint: u32) -> gpui::Svg {
         .flex_shrink_0()
         .text_color(color(tint))
 }
+
+/// A row of joined buttons, one per option, with the selected one highlighted.
+pub fn segmented<T: Copy + PartialEq + 'static>(
+    id: &'static str,
+    options: &[(T, &'static str)],
+    selected: T,
+    on_select: impl Fn(T, &mut gpui::Window, &mut gpui::App) + 'static,
+) -> Div {
+    let on_select = std::rc::Rc::new(on_select);
+    let last = options.len().saturating_sub(1);
+    div()
+        .flex()
+        .children(options.iter().enumerate().map(|(i, &(value, label))| {
+            let active = value == selected;
+            let on_select = on_select.clone();
+            div()
+                .id((id, i))
+                .h(px(26.))
+                .px_3()
+                .flex()
+                .items_center()
+                .text_sm()
+                .cursor_pointer()
+                .border_1()
+                .border_color(color(if active { theme::ACCENT } else { theme::BORDER }))
+                .when(i > 0, |d| d.ml(px(-1.)))
+                .when(i == 0, |d| d.rounded_l_sm())
+                .when(i == last, |d| d.rounded_r_sm())
+                .bg(color(if active { theme::SELECTED_BG } else { theme::INPUT_BG }))
+                .text_color(color(if active { theme::TEXT } else { theme::TEXT_MUTED }))
+                .when(!active, |d| d.hover(|s| s.bg(color(theme::HOVER_BG))))
+                .child(label)
+                .on_click(move |_, window, cx| on_select(value, window, cx))
+        }))
+}

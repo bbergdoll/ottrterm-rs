@@ -18,7 +18,13 @@ This is a vibe-coded project, built to learn about [Claude](https://claude.com) 
   Credential Manager, macOS Keychain, or the Secret Service on Linux), never to OttrTerm's
   own files. **Forget password** removes it, and deleting a session does too. If a saved
   password stops working, you're asked for the new one.
-- **Quick connect**: type `user@host[:port]` in the sidebar.
+- **Quick connect**: type `user@host[:port]` in the sidebar, or a serial port such as
+  `COM3` or `/dev/ttyUSB0` (add `@9600` for another baud rate).
+- **Serial port sessions**: pick the session type *Serial* to connect to a device over a
+  serial port. OttrTerm lists the ports it finds, with their device names, and the common
+  baud rates; you can also type any port or rate. *Advanced settings* sets data bits, stop
+  bits, parity and flow control, and *Reset to defaults* restores 115200 8N1 with no flow
+  control. On Linux you need to be in the `dialout` group to open serial ports.
 - **Tabbed terminals**: xterm-256color emulation from [Alacritty](https://alacritty.org)'s
   terminal engine (`alacritty_terminal`), 10k lines of scrollback.
   Selecting text copies it, right-click pastes, and Ctrl+Shift+C/V (Cmd+C/V on macOS) also work.

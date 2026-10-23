@@ -2,11 +2,13 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod assets;
+mod combo_box;
 mod config;
 mod dialog;
 #[cfg(test)]
 mod e2e_tests;
 mod secrets;
+mod serial;
 mod session_form;
 mod sftp;
 mod sftp_panel;

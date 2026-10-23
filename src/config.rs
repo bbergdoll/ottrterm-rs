@@ -1,4 +1,5 @@
-//! Saved SSH session bookmarks, persisted as JSON in the platform config dir.
+//! Saved session bookmarks (SSH or serial), persisted as JSON in the
+//! platform config dir.
 //!
 //! Passwords are never written to this file. If the user chooses to save one,
 //! it goes to the OS credential store instead (see `crate::secrets`).
@@ -13,6 +14,8 @@ use std::path::PathBuf;
 
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
+
+use crate::serial::SerialSettings;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct SessionConfig {
@@ -30,6 +33,9 @@ pub struct SessionConfig {
     /// Sidebar folder this session is filed under; `None` is the top level.
     #[serde(default)]
     pub folder: Option<String>,
+    /// Set for a serial-port session; the SSH fields above are then unused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub serial: Option<SerialSettings>,
 }
 
 fn default_port() -> u16 {
@@ -45,12 +51,19 @@ impl SessionConfig {
         }
     }
 
-    /// Account name for this login in the OS credential store.
-    pub fn account(&self) -> String {
-        crate::secrets::account(&self.username, &self.host, self.port)
+    /// Account name for this login in the OS credential store; serial
+    /// sessions have no login, so no account.
+    pub fn account(&self) -> Option<String> {
+        self.serial
+            .is_none()
+            .then(|| crate::secrets::account(&self.username, &self.host, self.port))
     }
 
+    /// `user@host[:port]`, or for serial `COM3 · 115200 8N1`.
     pub fn target(&self) -> String {
+        if let Some(serial) = &self.serial {
+            return format!("{} · {}", serial.port, serial.summary());
+        }
         let mut s = String::new();
         if !self.username.is_empty() {
             s.push_str(&self.username);
@@ -89,6 +102,8 @@ struct ExportedSession {
     start_dir: Option<String>,
     #[serde(default)]
     folder: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    serial: Option<SerialSettings>,
 }
 
 const EXPORT_FORMAT: &str = "ottrterm-sessions";
@@ -122,6 +137,10 @@ pub fn clean_folder(name: Option<&str>) -> Option<String> {
 }
 
 fn same_session(a: &SessionConfig, b: &SessionConfig) -> bool {
+    if a.serial.is_some() || b.serial.is_some() {
+        return a.name.trim() == b.name.trim()
+            && a.serial.as_ref().map(|s| &s.port) == b.serial.as_ref().map(|s| &s.port);
+    }
     a.name.trim() == b.name.trim()
         && a.host.eq_ignore_ascii_case(&b.host)
         && a.port == b.port
@@ -243,6 +262,7 @@ impl Store {
                     username: s.username.clone(),
                     start_dir: s.start_dir.clone(),
                     folder: s.folder.clone(),
+                    serial: s.serial.clone(),
                 })
                 .collect(),
         };
@@ -263,7 +283,7 @@ impl Store {
             }
         }
         for imported in file.sessions {
-            if imported.host.trim().is_empty() {
+            if imported.host.trim().is_empty() && imported.serial.is_none() {
                 continue;
             }
             let session = SessionConfig {
@@ -274,6 +294,7 @@ impl Store {
                 key_path: None,
                 start_dir: imported.start_dir.filter(|d| !d.trim().is_empty()),
                 folder: clean_folder(imported.folder.as_deref()),
+                serial: imported.serial,
             };
             if self.sessions.iter().any(|s| same_session(s, &session)) {
                 report.skipped += 1;
@@ -326,7 +347,36 @@ mod tests {
             key_path: Some("/home/me/.ssh/id_secret".into()),
             start_dir: Some("/srv".into()),
             folder: folder.map(Into::into),
+            serial: None,
         }
+    }
+
+    #[test]
+    fn serial_sessions_round_trip_through_export() {
+        let mut store = Store::default();
+        let console = SessionConfig {
+            name: "Router console".into(),
+            serial: Some(SerialSettings {
+                port: "COM3".into(),
+                baud_rate: 9600,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert_eq!(console.target(), "COM3 · 9600 8N1");
+        assert_eq!(console.account(), None);
+        store.sessions.push(console.clone());
+
+        // Old SSH-only files still load, with no serial section.
+        let ssh: SessionConfig = serde_json::from_str(r#"{"name":"a","host":"h","username":"u"}"#).unwrap();
+        assert!(ssh.serial.is_none());
+        assert!(!serde_json::to_string(&ssh).unwrap().contains("serial"));
+
+        let mut other = Store::default();
+        let report = other.merge(&store.export_json().unwrap()).unwrap();
+        assert_eq!(report.added, 1);
+        assert_eq!(other.sessions[0], console);
+        assert_eq!(other.merge(&store.export_json().unwrap()).unwrap().skipped, 1);
     }
 
     #[test]

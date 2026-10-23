@@ -23,6 +23,7 @@ use gpui::{
 use parking_lot::Mutex;
 
 use crate::secrets;
+use crate::serial::{self, SerialSettings};
 use crate::sftp_panel::SftpPanel;
 use crate::ssh::{self, ConnectParams, SshCommand, SshEvent};
 use crate::theme::{self, color, hsla};
@@ -67,6 +68,8 @@ pub struct TerminalView {
     parser: Processor,
     listener: Listener,
     pub params: ConnectParams,
+    /// Set for a serial-port tab, which then ignores `params`.
+    pub serial: Option<SerialSettings>,
     pub label: String,
     pub state: ConnState,
     sftp: WeakEntity<SftpPanel>,
@@ -93,6 +96,7 @@ impl TerminalView {
     pub fn new(
         label: String,
         params: ConnectParams,
+        serial: Option<SerialSettings>,
         start_dir: Option<String>,
         sftp: WeakEntity<SftpPanel>,
         workspace: WeakEntity<Workspace>,
@@ -119,6 +123,7 @@ impl TerminalView {
             parser: Processor::new(),
             listener,
             params,
+            serial,
             label,
             state: ConnState::Connecting,
             sftp,
@@ -135,6 +140,14 @@ impl TerminalView {
         this
     }
 
+    /// `user@host:port`, or the serial port and its line settings.
+    pub fn target(&self) -> String {
+        match &self.serial {
+            Some(s) => format!("{} · {}", s.port, s.summary()),
+            None => format!("{}@{}:{}", self.params.username, self.params.host, self.params.port),
+        }
+    }
+
     pub fn title(&self) -> String {
         self.listener
             .title
@@ -147,7 +160,10 @@ impl TerminalView {
     fn connect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.params.cols = self.term.columns() as u32;
         self.params.rows = self.term.screen_lines() as u32;
-        let connection = ssh::connect(self.params.clone());
+        let connection = match &self.serial {
+            Some(settings) => serial::connect(settings.clone()),
+            None => ssh::connect(self.params.clone()),
+        };
         *self.listener.commands.lock() = connection.commands;
         self.state = ConnState::Connecting;
         cx.emit(TerminalEvent::StateChanged);
@@ -246,6 +262,13 @@ impl TerminalView {
                     self.sftp
                         .update(cx, |panel, cx| panel.attach(sftp, start_dir, cx))
                         .ok();
+                } else {
+                    let why = if self.serial.is_some() {
+                        "Serial connections have no file browser."
+                    } else {
+                        "This server does not offer SFTP, so there is no file browser."
+                    };
+                    self.sftp.update(cx, |panel, cx| panel.unavailable(why, cx)).ok();
                 }
             }
             SshEvent::Data(bytes) => self.parser.advance(&mut self.term, &bytes),
@@ -337,7 +360,9 @@ impl TerminalView {
 
     fn closed(&mut self, cx: &mut Context<Self>) {
         self.state = ConnState::Closed;
-        self.sftp.update(cx, |panel, cx| panel.detach(cx)).ok();
+        if self.serial.is_none() {
+            self.sftp.update(cx, |panel, cx| panel.detach(cx)).ok();
+        }
         cx.emit(TerminalEvent::StateChanged);
     }
 

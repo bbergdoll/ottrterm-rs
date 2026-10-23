@@ -84,6 +84,14 @@ impl SftpPanel {
         cx.notify();
     }
 
+    /// There is no file browser for this connection (serial, or no SFTP).
+    pub fn unavailable(&mut self, message: &str, cx: &mut Context<Self>) {
+        self.sftp = None;
+        self.entries.clear();
+        self.status = Some((message.into(), false));
+        cx.notify();
+    }
+
     fn set_status(&mut self, message: impl Into<String>, error: bool, cx: &mut Context<Self>) {
         self.status = Some((message.into(), error));
         cx.notify();

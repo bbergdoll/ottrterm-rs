@@ -34,7 +34,7 @@ jobs:
           sudo apt-get install -y build-essential pkg-config cmake \
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev \
             libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev \
-            libasound2-dev libssl-dev libzstd-dev desktop-file-utils
+            libasound2-dev libssl-dev libzstd-dev libudev-dev desktop-file-utils
       - run: cargo test --release --locked
       - run: cargo build --release --locked
       - name: Check the Windows resources are embedded
