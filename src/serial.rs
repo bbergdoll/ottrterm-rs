@@ -184,11 +184,30 @@ fn open(settings: &SerialSettings) -> serialport::Result<Box<dyn serialport::Ser
 
 /// Turns an open failure into advice the user can act on.
 fn explain(settings: &SerialSettings, err: &serialport::Error) -> String {
+    let listed = available_ports()
+        .iter()
+        .any(|p| p.name.eq_ignore_ascii_case(&settings.port));
+    explain_with(settings, err, listed)
+}
+
+/// `listed`: the port still shows up in [`available_ports`].
+fn explain_with(settings: &SerialSettings, err: &serialport::Error, listed: bool) -> String {
     let port = &settings.port;
+    let in_use = || {
+        format!(
+            "{port} is in use by another program (another terminal, an IDE, …). \
+             Close it there, then press R to reconnect."
+        )
+    };
     match err.kind() {
+        // On Windows "access denied" (the port is busy) arrives as NoDevice too,
+        // so a port that is still listed is busy, not missing.
+        serialport::ErrorKind::NoDevice if listed => in_use(),
         serialport::ErrorKind::NoDevice => {
             format!("{port} was not found. Check the cable, then refresh the port list.")
         }
+        // Linux and macOS: another program holds the port exclusively.
+        _ if err.description.to_lowercase().contains("busy") => in_use(),
         serialport::ErrorKind::Io(ErrorKind::PermissionDenied) if cfg!(target_os = "linux") => format!(
             "No permission to open {port}. Add yourself to the dialout group \
              (sudo usermod -aG dialout $USER), then log out and back in."
@@ -333,6 +352,19 @@ mod tests {
     }
 
     #[test]
+    fn busy_and_missing_ports_are_told_apart() {
+        let settings = SerialSettings { port: "COM4".into(), ..Default::default() };
+        let no_device = serialport::Error::new(serialport::ErrorKind::NoDevice, "Access is denied.");
+        assert!(explain_with(&settings, &no_device, true).contains("in use by another program"));
+        assert!(explain_with(&settings, &no_device, false).contains("was not found"));
+        let busy = serialport::Error::new(
+            serialport::ErrorKind::Io(ErrorKind::Other),
+            "Device or resource busy",
+        );
+        assert!(explain_with(&settings, &busy, true).contains("in use by another program"));
+    }
+
+    #[test]
     fn missing_settings_fields_get_defaults() {
         let s: SerialSettings = serde_json::from_str(r#"{"port":"COM4"}"#).unwrap();
         assert_eq!(s, SerialSettings { port: "COM4".into(), ..Default::default() });
@@ -365,5 +397,90 @@ mod port_list {
         for port in super::available_ports() {
             println!("{:<20} {}", port.name, port.description);
         }
+    }
+}
+
+/// Opens a real port and only listens; it never writes to the device.
+///
+/// `OTTRTERM_TEST_SERIAL=COM4 OTTRTERM_TEST_BAUD=115200 cargo test real_port -- --ignored --nocapture`
+#[cfg(test)]
+mod real_port {
+    use super::*;
+    use std::time::Instant;
+
+    fn settings() -> Option<SerialSettings> {
+        let port = std::env::var("OTTRTERM_TEST_SERIAL").ok()?;
+        let baud_rate = std::env::var("OTTRTERM_TEST_BAUD")
+            .ok()
+            .and_then(|b| b.parse().ok())
+            .unwrap_or(115_200);
+        Some(SerialSettings { port, baud_rate, ..Default::default() })
+    }
+
+    /// Collects events until `Connected` (or failure), then listens for `listen`.
+    fn open_and_listen(settings: &SerialSettings, listen: Duration) -> (Connection, Vec<u8>) {
+        let conn = connect(settings.clone());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            match conn.events.recv_blocking().expect("event") {
+                SshEvent::Status(s) => println!("status: {s}"),
+                SshEvent::Connected { sftp, .. } => {
+                    assert!(sftp.is_none());
+                    break;
+                }
+                SshEvent::Closed(err) => panic!("could not open: {err:?}"),
+                _ => {}
+            }
+            assert!(Instant::now() < deadline, "timed out opening");
+        }
+        let mut data = Vec::new();
+        let end = Instant::now() + listen;
+        while Instant::now() < end {
+            match conn.events.try_recv() {
+                Ok(SshEvent::Data(bytes)) => data.extend(bytes),
+                Ok(SshEvent::Closed(err)) => panic!("closed while listening: {err:?}"),
+                Ok(_) => {}
+                Err(_) => std::thread::sleep(Duration::from_millis(20)),
+            }
+        }
+        (conn, data)
+    }
+
+    fn close(conn: Connection) {
+        let started = Instant::now();
+        conn.commands.send_blocking(SshCommand::Close).unwrap();
+        loop {
+            match conn.events.recv_blocking().expect("event") {
+                SshEvent::Closed(err) => {
+                    assert!(err.is_none(), "closing reported an error: {err:?}");
+                    break;
+                }
+                _ => {}
+            }
+        }
+        println!("closed in {:?}", started.elapsed());
+        assert!(started.elapsed() < Duration::from_secs(2), "closing took too long");
+    }
+
+    #[test]
+    #[ignore]
+    fn real_port() {
+        let Some(settings) = settings() else {
+            eprintln!("OTTRTERM_TEST_SERIAL not set; skipping");
+            return;
+        };
+        println!("listening on {} at {} for 5 s (nothing is sent)", settings.port, settings.summary());
+        let (conn, data) = open_and_listen(&settings, Duration::from_secs(5));
+        let text = String::from_utf8_lossy(&data);
+        println!("received {} bytes{}", data.len(), if data.is_empty() { "" } else { ":" });
+        if !data.is_empty() {
+            println!("{}", text.chars().take(600).collect::<String>().escape_debug());
+        }
+        close(conn);
+
+        // Reopening right away proves the port was released.
+        let (conn, _) = open_and_listen(&settings, Duration::from_millis(300));
+        close(conn);
+        println!("reopened and closed again: port is released properly");
     }
 }
