@@ -2,12 +2,10 @@
 //!
 //! A serial connection speaks the same channel protocol as SSH
 //! ([`SshCommand`] in, [`SshEvent`] out), so a terminal tab drives either the
-//! same way. Serial I/O is blocking, so each connection gets two plain
-//! threads (reader and writer) rather than the async SSH runtime.
+//! same way. Serial I/O is blocking, so each connection gets its own plain
+//! thread rather than the async SSH runtime.
 
-use std::io::{ErrorKind, Read, Write};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::io::ErrorKind;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -177,8 +175,8 @@ fn open(settings: &SerialSettings) -> serialport::Result<Box<dyn serialport::Ser
         .stop_bits(stop_bits)
         .parity(parity)
         .flow_control(flow)
-        // Short read timeout so the reader notices when the tab closes.
-        .timeout(Duration::from_millis(100))
+        // Short, so typed input never waits long behind a read (see `run`).
+        .timeout(POLL)
         .open()
 }
 
@@ -222,11 +220,9 @@ fn explain_with(settings: &SerialSettings, err: &serialport::Error, listed: bool
 pub fn connect(settings: SerialSettings) -> Connection {
     let (event_tx, event_rx) = async_channel::unbounded();
     let (cmd_tx, cmd_rx) = async_channel::unbounded::<SshCommand>();
-    // Lets the reader wake the writer when the connection ends on its side.
-    let wake_writer = cmd_tx.clone();
 
     std::thread::Builder::new()
-        .name("serial-read".into())
+        .name("serial".into())
         .spawn(move || {
             let _ = event_tx.send_blocking(SshEvent::Status(format!(
                 "Opening {} at {}…",
@@ -235,13 +231,6 @@ pub fn connect(settings: SerialSettings) -> Connection {
             )));
             let mut port = match open(&settings) {
                 Ok(port) => port,
-                Err(err) => {
-                    let _ = event_tx.send_blocking(SshEvent::Closed(Some(explain(&settings, &err))));
-                    return;
-                }
-            };
-            let mut writer = match port.try_clone() {
-                Ok(writer) => writer,
                 Err(err) => {
                     let _ = event_tx.send_blocking(SshEvent::Closed(Some(explain(&settings, &err))));
                     return;
@@ -256,66 +245,9 @@ pub fn connect(settings: SerialSettings) -> Connection {
             {
                 return;
             }
-
-            // Writer: everything typed goes straight to the port.
-            let stop = Arc::new(AtomicBool::new(false));
-            let write_error = Arc::new(parking_lot::Mutex::new(None::<String>));
-            let writer_thread = {
-                let stop = stop.clone();
-                let write_error = write_error.clone();
-                std::thread::Builder::new()
-                    .name("serial-write".into())
-                    .spawn(move || {
-                        while let Ok(cmd) = cmd_rx.recv_blocking() {
-                            if stop.load(Ordering::Relaxed) {
-                                break;
-                            }
-                            match cmd {
-                                SshCommand::Input(bytes) => {
-                                    if let Err(err) = writer.write_all(&bytes).and_then(|()| writer.flush()) {
-                                        *write_error.lock() = Some(format!("Lost the serial port: {err}"));
-                                        break;
-                                    }
-                                }
-                                // A serial line has no window size.
-                                SshCommand::Resize { .. } => {}
-                                SshCommand::Close => break,
-                            }
-                        }
-                        stop.store(true, Ordering::Relaxed);
-                        // `writer` (a second handle to the port) is dropped here.
-                    })
-            };
-
-            // Reader: until the tab closes, nobody is listening any more, a
-            // write fails, or the device goes away.
-            let mut buf = [0u8; 4096];
-            let ended = loop {
-                if stop.load(Ordering::Relaxed) || event_tx.is_closed() {
-                    break None;
-                }
-                match port.read(&mut buf) {
-                    Ok(0) => {}
-                    Ok(n) => {
-                        if event_tx.send_blocking(SshEvent::Data(buf[..n].to_vec())).is_err() {
-                            break None;
-                        }
-                    }
-                    Err(err) if err.kind() == ErrorKind::TimedOut || err.kind() == ErrorKind::Interrupted => {}
-                    Err(err) => break Some(format!("Lost the serial port: {err}")),
-                }
-            };
-
-            // Release the port completely before reporting it closed, so it
-            // can be reopened (R) straight away: stop and wake the writer,
-            // wait for it to drop its handle, then drop ours.
-            stop.store(true, Ordering::Relaxed);
-            let _ = wake_writer.try_send(SshCommand::Close);
-            if let Ok(handle) = writer_thread {
-                let _ = handle.join();
-            }
+            let ended = run(&mut *port, &cmd_rx, &event_tx);
+            // Close the port before saying so, so it can be reopened (R) at once.
             drop(port);
-            let ended = ended.or_else(|| write_error.lock().take());
             let _ = event_tx.send_blocking(SshEvent::Closed(ended));
         })
         .expect("failed to start serial thread");
@@ -324,6 +256,73 @@ pub fn connect(settings: SerialSettings) -> Connection {
         commands: cmd_tx,
         events: event_rx,
     }
+}
+
+/// One thread both writes and reads. Windows runs blocking I/O on a serial
+/// port one request at a time, so a writer thread would wait behind a
+/// reader that is always waiting for input; alternating avoids that. Each
+/// read waits at most [`POLL`], which bounds the delay before typed input
+/// goes out. Returns the error that ended the connection, if any.
+fn run(
+    port: &mut dyn serialport::SerialPort,
+    commands: &async_channel::Receiver<SshCommand>,
+    events: &async_channel::Sender<SshEvent>,
+) -> Option<String> {
+    let mut buf = [0u8; 4096];
+    loop {
+        // Send everything typed since the last pass.
+        loop {
+            match commands.try_recv() {
+                Ok(SshCommand::Input(bytes)) => {
+                    if let Err(err) = write_all(port, &bytes) {
+                        return Some(format!("Lost the serial port: {err}"));
+                    }
+                }
+                // A serial line has no window size.
+                Ok(SshCommand::Resize { .. }) => {}
+                Ok(SshCommand::Close) | Err(async_channel::TryRecvError::Closed) => return None,
+                Err(async_channel::TryRecvError::Empty) => break,
+            }
+        }
+        // Nobody is listening any more (the tab is gone).
+        if events.is_closed() {
+            return None;
+        }
+        match port.read(&mut buf) {
+            Ok(0) => {}
+            Ok(n) => {
+                if events.send_blocking(SshEvent::Data(buf[..n].to_vec())).is_err() {
+                    return None;
+                }
+            }
+            Err(err) if matches!(err.kind(), ErrorKind::TimedOut | ErrorKind::Interrupted) => {}
+            Err(err) => return Some(format!("Lost the serial port: {err}")),
+        }
+    }
+}
+
+/// How long one read waits for input before checking for typed input again.
+const POLL: Duration = Duration::from_millis(10);
+
+/// Like `write_all`, but tolerates the short port timeout: a big paste can
+/// take longer than [`POLL`] to drain at low baud rates (or while flow
+/// control holds it back), so keep going for up to `WRITE_LIMIT`.
+fn write_all(port: &mut dyn serialport::SerialPort, mut data: &[u8]) -> std::io::Result<()> {
+    const WRITE_LIMIT: Duration = Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + WRITE_LIMIT;
+    while !data.is_empty() {
+        match port.write(data) {
+            Ok(0) => return Err(ErrorKind::WriteZero.into()),
+            Ok(n) => data = &data[n..],
+            Err(err) if matches!(err.kind(), ErrorKind::TimedOut | ErrorKind::Interrupted) => {
+                if std::time::Instant::now() > deadline {
+                    return Err(err);
+                }
+            }
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -497,5 +496,40 @@ mod real_port {
         let (conn, _) = open_and_listen(&settings, Duration::from_millis(300));
         close(conn);
         println!("reopened and closed again: port is released properly");
+    }
+
+    /// Sends exactly one carriage return, then prints what the device answers.
+    ///
+    /// `OTTRTERM_TEST_SERIAL=COM4 cargo test real_port_enter -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn real_port_enter() {
+        let Some(settings) = settings() else {
+            eprintln!("OTTRTERM_TEST_SERIAL not set; skipping");
+            return;
+        };
+        let (conn, before) = open_and_listen(&settings, Duration::from_millis(300));
+        conn.commands.send_blocking(SshCommand::Input(vec![b'\r'])).unwrap();
+        println!("sent one carriage return to {} at {}", settings.port, settings.summary());
+        let mut reply = Vec::new();
+        let end = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < end {
+            match conn.events.try_recv() {
+                Ok(SshEvent::Data(bytes)) => reply.extend(bytes),
+                Ok(SshEvent::Closed(err)) => panic!("closed while listening: {err:?}"),
+                Ok(_) => {}
+                Err(_) => std::thread::sleep(Duration::from_millis(20)),
+            }
+        }
+        close(conn);
+        println!("before sending: {} bytes", before.len());
+        println!("reply: {} bytes", reply.len());
+        if !reply.is_empty() {
+            let text = String::from_utf8_lossy(&reply);
+            println!("--- as text ---");
+            println!("{text}");
+            println!("--- escaped ---");
+            println!("{}", text.escape_debug());
+        }
     }
 }
