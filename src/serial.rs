@@ -222,6 +222,8 @@ fn explain_with(settings: &SerialSettings, err: &serialport::Error, listed: bool
 pub fn connect(settings: SerialSettings) -> Connection {
     let (event_tx, event_rx) = async_channel::unbounded();
     let (cmd_tx, cmd_rx) = async_channel::unbounded::<SshCommand>();
+    // Lets the reader wake the writer when the connection ends on its side.
+    let wake_writer = cmd_tx.clone();
 
     std::thread::Builder::new()
         .name("serial-read".into())
@@ -257,50 +259,63 @@ pub fn connect(settings: SerialSettings) -> Connection {
 
             // Writer: everything typed goes straight to the port.
             let stop = Arc::new(AtomicBool::new(false));
-            let writer_stop = stop.clone();
-            let writer_events = event_tx.clone();
-            let _ = std::thread::Builder::new()
-                .name("serial-write".into())
-                .spawn(move || {
-                    while let Ok(cmd) = cmd_rx.recv_blocking() {
-                        match cmd {
-                            SshCommand::Input(bytes) => {
-                                if let Err(err) = writer.write_all(&bytes).and_then(|()| writer.flush()) {
-                                    if !writer_stop.load(Ordering::Relaxed) {
-                                        let _ = writer_events.send_blocking(SshEvent::Closed(Some(
-                                            format!("Lost the serial port: {err}"),
-                                        )));
-                                    }
-                                    break;
-                                }
+            let write_error = Arc::new(parking_lot::Mutex::new(None::<String>));
+            let writer_thread = {
+                let stop = stop.clone();
+                let write_error = write_error.clone();
+                std::thread::Builder::new()
+                    .name("serial-write".into())
+                    .spawn(move || {
+                        while let Ok(cmd) = cmd_rx.recv_blocking() {
+                            if stop.load(Ordering::Relaxed) {
+                                break;
                             }
-                            // A serial line has no window size.
-                            SshCommand::Resize { .. } => {}
-                            SshCommand::Close => break,
+                            match cmd {
+                                SshCommand::Input(bytes) => {
+                                    if let Err(err) = writer.write_all(&bytes).and_then(|()| writer.flush()) {
+                                        *write_error.lock() = Some(format!("Lost the serial port: {err}"));
+                                        break;
+                                    }
+                                }
+                                // A serial line has no window size.
+                                SshCommand::Resize { .. } => {}
+                                SshCommand::Close => break,
+                            }
                         }
-                    }
-                    writer_stop.store(true, Ordering::Relaxed);
-                });
+                        stop.store(true, Ordering::Relaxed);
+                        // `writer` (a second handle to the port) is dropped here.
+                    })
+            };
 
-            // Reader: until the tab closes or the device goes away.
+            // Reader: until the tab closes, nobody is listening any more, a
+            // write fails, or the device goes away.
             let mut buf = [0u8; 4096];
             let ended = loop {
-                if stop.load(Ordering::Relaxed) {
+                if stop.load(Ordering::Relaxed) || event_tx.is_closed() {
                     break None;
                 }
                 match port.read(&mut buf) {
                     Ok(0) => {}
                     Ok(n) => {
                         if event_tx.send_blocking(SshEvent::Data(buf[..n].to_vec())).is_err() {
-                            stop.store(true, Ordering::Relaxed);
-                            return;
+                            break None;
                         }
                     }
                     Err(err) if err.kind() == ErrorKind::TimedOut || err.kind() == ErrorKind::Interrupted => {}
                     Err(err) => break Some(format!("Lost the serial port: {err}")),
                 }
             };
+
+            // Release the port completely before reporting it closed, so it
+            // can be reopened (R) straight away: stop and wake the writer,
+            // wait for it to drop its handle, then drop ours.
             stop.store(true, Ordering::Relaxed);
+            let _ = wake_writer.try_send(SshCommand::Close);
+            if let Ok(handle) = writer_thread {
+                let _ = handle.join();
+            }
+            drop(port);
+            let ended = ended.or_else(|| write_error.lock().take());
             let _ = event_tx.send_blocking(SshEvent::Closed(ended));
         })
         .expect("failed to start serial thread");
