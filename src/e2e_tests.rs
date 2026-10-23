@@ -73,7 +73,7 @@ async fn next(events: &Receiver<SshEvent>) -> Result<SshEvent> {
 async fn until_connected(events: &Receiver<SshEvent>, trust: bool) -> Result<Arc<SftpSession>> {
     loop {
         match next(events).await? {
-            SshEvent::Status(_) => {}
+            SshEvent::Status(_) | SshEvent::Banner(_) => {}
             SshEvent::HostKeyUnknown { reply, .. } => {
                 let _ = reply.send(trust);
             }
