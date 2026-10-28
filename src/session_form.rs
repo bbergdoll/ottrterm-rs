@@ -7,7 +7,9 @@ use gpui::{
 
 use crate::combo_box::{ComboBox, ComboOption};
 use crate::config::SessionConfig;
-use crate::serial::{self, COMMON_BAUD_RATES, FlowControl, Parity, SerialSettings};
+use crate::serial::{
+    self, COMMON_BAUD_RATES, FlowControl, Parity, ReceiveNewline, SendNewline, SerialSettings,
+};
 use crate::text_field::{TextField, TextFieldEvent};
 use crate::theme::{self, color};
 use crate::widgets::{button, icon_button, icon_image, segmented};
@@ -322,7 +324,17 @@ impl SessionForm {
             Parity::Odd => 'O',
             Parity::Even => 'E',
         };
-        let line_summary = format!("{}{}{}, {flow}", s.data_bits, parity, s.stop_bits);
+        let mut line_summary = format!("{}{}{}, {flow}", s.data_bits, parity, s.stop_bits);
+        match s.send_newline {
+            SendNewline::Cr => {}
+            SendNewline::Lf => line_summary.push_str(", Enter sends LF"),
+            SendNewline::CrLf => line_summary.push_str(", Enter sends CR+LF"),
+        }
+        match s.receive_newline {
+            ReceiveNewline::AsIs => {}
+            ReceiveNewline::LfToCrLf => line_summary.push_str(", adds CR to LF"),
+            ReceiveNewline::CrToCrLf => line_summary.push_str(", adds LF to CR"),
+        }
 
         let setter = |apply: fn(&mut SerialSettings, u8)| {
             let this = this.clone();
@@ -427,6 +439,36 @@ impl SessionForm {
                                         1 => FlowControl::Software,
                                         2 => FlowControl::Hardware,
                                         _ => FlowControl::None,
+                                    }
+                                }),
+                            ),
+                        ))
+                        .child(row(
+                            "Enter sends",
+                            segmented(
+                                "send-newline",
+                                &[(0u8, "CR"), (1, "LF"), (2, "CR+LF")],
+                                s.send_newline as u8,
+                                setter(|s, v| {
+                                    s.send_newline = match v {
+                                        1 => SendNewline::Lf,
+                                        2 => SendNewline::CrLf,
+                                        _ => SendNewline::Cr,
+                                    }
+                                }),
+                            ),
+                        ))
+                        .child(row(
+                            "Received",
+                            segmented(
+                                "receive-newline",
+                                &[(0u8, "As is"), (1, "Add CR to LF"), (2, "Add LF to CR")],
+                                s.receive_newline as u8,
+                                setter(|s, v| {
+                                    s.receive_newline = match v {
+                                        1 => ReceiveNewline::LfToCrLf,
+                                        2 => ReceiveNewline::CrToCrLf,
+                                        _ => ReceiveNewline::AsIs,
                                     }
                                 }),
                             ),

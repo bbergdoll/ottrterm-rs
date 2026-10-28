@@ -33,6 +33,27 @@ pub enum FlowControl {
     Hardware,
 }
 
+/// What the Enter key sends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SendNewline {
+    Cr,
+    Lf,
+    CrLf,
+}
+
+/// How line endings from the device are shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ReceiveNewline {
+    /// Exactly as received.
+    AsIs,
+    /// Bare LF also returns to the start of the line (for devices that end
+    /// lines with LF only, whose output otherwise "staircases").
+    LfToCrLf,
+    /// Bare CR also moves down a line (for devices that end lines with CR
+    /// only, whose lines otherwise overwrite each other).
+    CrToCrLf,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SerialSettings {
@@ -45,10 +66,13 @@ pub struct SerialSettings {
     pub stop_bits: u8,
     pub parity: Parity,
     pub flow_control: FlowControl,
+    pub send_newline: SendNewline,
+    pub receive_newline: ReceiveNewline,
 }
 
 impl Default for SerialSettings {
-    /// 115200 baud, 8 data bits, no parity, 1 stop bit, no flow control.
+    /// 115200 baud, 8 data bits, no parity, 1 stop bit, no flow control;
+    /// Enter sends CR and received line endings are shown as they are.
     fn default() -> Self {
         Self {
             port: String::new(),
@@ -57,7 +81,56 @@ impl Default for SerialSettings {
             stop_bits: 1,
             parity: Parity::None,
             flow_control: FlowControl::None,
+            send_newline: SendNewline::Cr,
+            receive_newline: ReceiveNewline::AsIs,
         }
+    }
+}
+
+/// Translates outgoing bytes: every CR (what Enter and pasted line breaks
+/// produce) becomes the configured line ending.
+pub fn translate_outgoing(bytes: &[u8], newline: SendNewline) -> Vec<u8> {
+    let ending: &[u8] = match newline {
+        SendNewline::Cr => return bytes.to_vec(),
+        SendNewline::Lf => b"\n",
+        SendNewline::CrLf => b"\r\n",
+    };
+    let mut out = Vec::with_capacity(bytes.len() + 8);
+    for &b in bytes {
+        if b == b'\r' {
+            out.extend_from_slice(ending);
+        } else {
+            out.push(b);
+        }
+    }
+    out
+}
+
+/// Translates incoming line endings. Keeps state between chunks, because a
+/// CR and its LF can arrive in separate reads.
+#[derive(Default)]
+pub struct IncomingNewlines {
+    last_was_cr: bool,
+}
+
+impl IncomingNewlines {
+    pub fn translate(&mut self, bytes: &[u8], mode: ReceiveNewline) -> Vec<u8> {
+        if mode == ReceiveNewline::AsIs {
+            return bytes.to_vec();
+        }
+        let mut out = Vec::with_capacity(bytes.len() + 8);
+        for &b in bytes {
+            match (mode, b) {
+                // LF not already preceded by CR: add the CR.
+                (ReceiveNewline::LfToCrLf, b'\n') if !self.last_was_cr => out.extend_from_slice(b"\r\n"),
+                // CR: add an LF, and drop the device's own LF if one follows.
+                (ReceiveNewline::CrToCrLf, b'\r') => out.extend_from_slice(b"\r\n"),
+                (ReceiveNewline::CrToCrLf, b'\n') if self.last_was_cr => {}
+                _ => out.push(b),
+            }
+            self.last_was_cr = b == b'\r';
+        }
+        out
     }
 }
 
@@ -245,7 +318,7 @@ pub fn connect(settings: SerialSettings) -> Connection {
             {
                 return;
             }
-            let ended = run(&mut *port, &cmd_rx, &event_tx);
+            let ended = run(&mut *port, &settings, &cmd_rx, &event_tx);
             // Close the port before saying so, so it can be reopened (R) at once.
             drop(port);
             let _ = event_tx.send_blocking(SshEvent::Closed(ended));
@@ -265,15 +338,18 @@ pub fn connect(settings: SerialSettings) -> Connection {
 /// goes out. Returns the error that ended the connection, if any.
 fn run(
     port: &mut dyn serialport::SerialPort,
+    settings: &SerialSettings,
     commands: &async_channel::Receiver<SshCommand>,
     events: &async_channel::Sender<SshEvent>,
 ) -> Option<String> {
     let mut buf = [0u8; 4096];
+    let mut incoming = IncomingNewlines::default();
     loop {
         // Send everything typed since the last pass.
         loop {
             match commands.try_recv() {
                 Ok(SshCommand::Input(bytes)) => {
+                    let bytes = translate_outgoing(&bytes, settings.send_newline);
                     if let Err(err) = write_all(port, &bytes) {
                         return Some(format!("Lost the serial port: {err}"));
                     }
@@ -291,7 +367,8 @@ fn run(
         match port.read(&mut buf) {
             Ok(0) => {}
             Ok(n) => {
-                if events.send_blocking(SshEvent::Data(buf[..n].to_vec())).is_err() {
+                let data = incoming.translate(&buf[..n], settings.receive_newline);
+                if events.send_blocking(SshEvent::Data(data)).is_err() {
                     return None;
                 }
             }
@@ -340,8 +417,52 @@ mod tests {
             stop_bits: 2,
             parity: Parity::Even,
             flow_control: FlowControl::Hardware,
+            ..Default::default()
         };
         assert_eq!(custom.summary(), "9600 7E2 RTS/CTS");
+    }
+
+    #[test]
+    fn enter_sends_the_chosen_line_ending() {
+        assert_eq!(translate_outgoing(b"ls\r", SendNewline::Cr), b"ls\r");
+        assert_eq!(translate_outgoing(b"ls\r", SendNewline::Lf), b"ls\n");
+        assert_eq!(translate_outgoing(b"ls\r", SendNewline::CrLf), b"ls\r\n");
+        // A pasted block: every line break is translated.
+        assert_eq!(translate_outgoing(b"a\rb\r", SendNewline::CrLf), b"a\r\nb\r\n");
+        // Other bytes, including LF, are untouched.
+        assert_eq!(translate_outgoing(b"x\ny\x03", SendNewline::CrLf), b"x\ny\x03");
+    }
+
+    #[test]
+    fn incoming_line_endings_are_translated() {
+        let t = |mode, chunks: &[&[u8]]| {
+            let mut state = IncomingNewlines::default();
+            chunks.iter().flat_map(|c| state.translate(c, mode)).collect::<Vec<u8>>()
+        };
+        use ReceiveNewline::*;
+        assert_eq!(t(AsIs, &[b"a\nb\r"]), b"a\nb\r");
+
+        assert_eq!(t(LfToCrLf, &[b"a\nb\n"]), b"a\r\nb\r\n");
+        // An existing CRLF is left alone, even split across two reads.
+        assert_eq!(t(LfToCrLf, &[b"a\r\nb"]), b"a\r\nb");
+        assert_eq!(t(LfToCrLf, &[b"a\r", b"\nb"]), b"a\r\nb");
+
+        assert_eq!(t(CrToCrLf, &[b"a\rb\r"]), b"a\r\nb\r\n");
+        // CRLF stays one line break, even split across two reads.
+        assert_eq!(t(CrToCrLf, &[b"a\r\nb"]), b"a\r\nb");
+        assert_eq!(t(CrToCrLf, &[b"a\r", b"\nb"]), b"a\r\nb");
+        // A lone LF is kept.
+        assert_eq!(t(CrToCrLf, &[b"a\nb"]), b"a\nb");
+    }
+
+    #[test]
+    fn older_saved_settings_get_newline_defaults() {
+        let s: SerialSettings = serde_json::from_str(
+            r#"{"port":"COM4","baud_rate":9600,"data_bits":8,"stop_bits":1,"parity":"None","flow_control":"None"}"#,
+        )
+        .unwrap();
+        assert_eq!(s.send_newline, SendNewline::Cr);
+        assert_eq!(s.receive_newline, ReceiveNewline::AsIs);
     }
 
     #[test]
@@ -353,6 +474,8 @@ mod tests {
             stop_bits: 2,
             parity: Parity::Odd,
             flow_control: FlowControl::Software,
+            send_newline: SendNewline::CrLf,
+            receive_newline: ReceiveNewline::LfToCrLf,
         };
         s.reset_line_settings();
         assert_eq!(s, SerialSettings { port: "/dev/ttyUSB0".into(), ..Default::default() });

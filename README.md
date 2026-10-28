@@ -23,8 +23,11 @@ This is a vibe-coded project, built to learn about [Claude](https://claude.com) 
 - **Serial port sessions**: pick the session type *Serial* to connect to a device over a
   serial port. OttrTerm lists the ports it finds, with their device names, and the common
   baud rates; you can also type any port or rate. *Advanced settings* sets data bits, stop
-  bits, parity and flow control, and *Reset to defaults* restores 115200 8N1 with no flow
-  control. On Linux you need to be in the `dialout` group to open serial ports.
+  bits, parity, flow control and line endings: what Enter sends (CR, LF or CR+LF) and
+  whether to add a CR to each received LF, or an LF to each received CR, for devices whose
+  output stair-steps or overwrites itself. *Reset to defaults* restores 115200 8N1, no flow
+  control, Enter sends CR, received text as is. On Linux you need to be in the `dialout`
+  group to open serial ports.
 - **Tabbed terminals**: xterm-256color emulation from [Alacritty](https://alacritty.org)'s
   terminal engine (`alacritty_terminal`), 10k lines of scrollback.
   Selecting text copies it, right-click pastes, and Ctrl+Shift+C/V (Cmd+C/V on macOS) also work.
