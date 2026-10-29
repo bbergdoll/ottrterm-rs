@@ -24,7 +24,7 @@ jobs:
             path: target/release/ottrterm-rs
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Install Linux dependencies
@@ -52,7 +52,7 @@ jobs:
           MSIX_CERT_BASE64: ${{ secrets.MSIX_CERT_BASE64 }}
           MSIX_CERT_PASSWORD: ${{ secrets.MSIX_CERT_PASSWORD }}
         run: ./scripts/package-msix.ps1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: runner.os == 'Windows'
         with:
           name: ottrterm-windows-x64-msix
@@ -71,7 +71,7 @@ jobs:
           }
           ./scripts/package-msix.ps1 -Store
           "built=true" >> $env:GITHUB_OUTPUT
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: runner.os == 'Windows' && steps.store.outputs.built == 'true'
         with:
           name: ottrterm-windows-x64-store-msix
@@ -94,7 +94,7 @@ jobs:
           test -x "$RUNNER_TEMP/prefix/bin/ottrterm-rs"
           test -f "$RUNNER_TEMP/prefix/share/icons/hicolor/256x256/apps/ottrterm-rs.png"
           desktop-file-validate "$RUNNER_TEMP/prefix/share/applications/dev.ottrterm.OttrTerm.desktop"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.path }}
