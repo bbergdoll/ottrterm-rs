@@ -1,0 +1,3 @@
+Merge branch '${HeadBranch}'
+
+${PullRequestTitle}
