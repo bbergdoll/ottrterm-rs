@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Keep the build machine's folders, and so its user name, out of the binaries.
 #
-#   strip-build-paths.sh flags       set RUSTFLAGS for the CI steps that follow
+#   strip-build-paths.sh flags       set up the CI steps that follow
 #   strip-build-paths.sh check FILE  fail if FILE names this machine's home folder
 #
 # Run `flags` after Rust is installed and before anything is compiled.
@@ -24,6 +24,16 @@ flags)
     if [[ "${RUNNER_OS:-}" == "Windows" ]]; then
         # The linker also records where the .pdb file is.
         flags+=" -Clink-arg=/PDBALTPATH:%_PDB%"
+    fi
+    if [[ "${RUNNER_OS:-}" == "macOS" ]]; then
+        # Apple's shader compiler records the folder it runs in, which gpui makes a
+        # build folder, and has no RUSTFLAGS. So build in a folder with a neutral
+        # name; the finished program still goes to target/. Start it empty, since
+        # macOS deletes old files from /tmp one by one.
+        build=/private/tmp/ottrterm-build
+        rm -rf "$build"
+        mkdir -m 700 "$build"
+        echo "CARGO_BUILD_BUILD_DIR=$build" >> "$GITHUB_ENV"
     fi
     echo "RUSTFLAGS=$flags" >> "$GITHUB_ENV"
     echo "RUSTFLAGS=$flags"
