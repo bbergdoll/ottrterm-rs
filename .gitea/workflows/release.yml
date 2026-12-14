@@ -69,6 +69,9 @@ jobs:
           mkdir dist
           echo "NAME=OttrTerm-${GITHUB_REF_NAME#v}-${{ matrix.platform }}" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
+      - name: Keep this machine's paths out of the binaries
+        shell: bash
+        run: scripts/ci/strip-build-paths.sh flags
       - uses: Swatinem/rust-cache@v2
       - name: Check the Metal toolchain
         if: runner.os == 'macOS'
@@ -82,6 +85,12 @@ jobs:
         if: runner.os == 'Linux'
         run: scripts/ci/install-linux-deps.sh desktop-file-utils
       - run: cargo build --release --locked
+      - name: Check the binary has no paths from this machine
+        shell: bash
+        run: |
+          exe=target/release/ottrterm-rs
+          if [ "$RUNNER_OS" = Windows ]; then exe="$exe.exe"; fi
+          scripts/ci/strip-build-paths.sh check "$exe"
 
       - name: Check the Windows resources are embedded
         if: runner.os == 'Windows'

@@ -10,7 +10,7 @@ set -euo pipefail
 packages=(
     build-essential pkg-config
     libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev
-    libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev
+    libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libfontconfig-dev libfreetype-dev
     libudev-dev
     "$@"
 )
