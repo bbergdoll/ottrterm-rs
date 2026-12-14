@@ -20,9 +20,16 @@ gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11"] }
 keyring = "4"
 log = "0.4.34"
-parking_lot = "0.12.5"
-russh = { version = "0.64", default-features = false, features = ["ring", "flate2", "rsa"] }
-russh-sftp = "3"
+parking_lot = "0.13"
+# russh's default features, with ring in place of aws-lc-rs. Leaving out an algorithm
+# still compiles, but then servers that need it refuse us.
+russh = { version = "0.66", default-features = false, features = [
+    "ring", "flate2",
+    "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm",
+    "kex-dh", "kex-ecdh", "kex-mlkem", "kex-mlkem-nistp",
+    "key-ecdsa", "key-mldsa", "key-rsa", "key-encryption", "hash-sha1",
+] }
+russh-sftp = "4"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 serialport = "4.10"
