@@ -37,7 +37,7 @@ In Settings › Actions:
 | Kind | Name | Value |
 |---|---|---|
 | Secret | `GH_RELEASE_TOKEN` | A fine-grained GitHub token for this repository only, with Contents and Workflows read and write |
-| Variable | `PRIVATE_HOSTS` | Names that must not reach GitHub (server and network names, IP addresses, private email addresses), separated by spaces |
+| Secret | `PRIVATE_HOSTS` | Names that must not reach GitHub (server and network names, IP addresses, private email addresses), separated by spaces |
 | Variable, optional | `MACOS_SIGNING_IDENTITY` | The certificate to use, if the Mac has several Developer ID ones |
 | Variable, optional | `NOTARY_PROFILE` | The notarization profile saved on the Mac. Default: `tdmsee-notary`, shared with another project |
 | Secrets, optional | `MSIX_CERT_BASE64`, `MSIX_CERT_PASSWORD` | A certificate that signs the MSIX CI builds |

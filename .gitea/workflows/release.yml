@@ -33,7 +33,7 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
-          PRIVATE_HOSTS: ${{ vars.PRIVATE_HOSTS }}
+          PRIVATE_HOSTS: ${{ secrets.PRIVATE_HOSTS }}
         run: scripts/ci/mirror-to-github.sh check
 
   build:
@@ -180,7 +180,7 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
-          PRIVATE_HOSTS: ${{ vars.PRIVATE_HOSTS }}
+          PRIVATE_HOSTS: ${{ secrets.PRIVATE_HOSTS }}
         run: scripts/ci/mirror-to-github.sh push
       - name: Publish the release on GitHub
         env:

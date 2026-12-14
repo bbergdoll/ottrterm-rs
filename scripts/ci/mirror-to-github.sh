@@ -26,7 +26,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 # One pattern per line. An unset list must stop the release, not skip the check.
 printf '%s\n' "${PRIVATE_HOSTS:-}" | tr -s ' \t\r,' '\n' | sed '/^$/d' > "$tmp/patterns"
-[ -s "$tmp/patterns" ] || fail "The PRIVATE_HOSTS variable is not set."
+[ -s "$tmp/patterns" ] || fail "The PRIVATE_HOSTS secret is not set."
 
 url=${MIRROR_URL:-https://github.com/$MIRROR_REPO.git}
 # In the environment, so the token is in neither the arguments nor .git/config.
