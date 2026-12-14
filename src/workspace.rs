@@ -662,7 +662,7 @@ Its saved password, if any, is also removed from the {}.",
 
     fn focus_active(&self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(tab) = self.active.and_then(|i| self.tabs.get(i)) {
-            window.focus(&tab.terminal.focus_handle(cx));
+            window.focus(&tab.terminal.focus_handle(cx), cx);
         }
     }
 

@@ -443,4 +443,23 @@ mod tests {
         assert!(!text.contains("hunter2-secret"), "{text}");
         assert!(text.contains("<redacted>"), "{text}");
     }
+
+    /// russh puts most algorithms behind cargo features. Losing one still
+    /// compiles, but then servers that need it refuse us.
+    #[test]
+    fn common_algorithms_are_enabled() {
+        let preferred = russh::Preferred::DEFAULT;
+        let kex: Vec<&str> = preferred.kex.iter().map(AsRef::as_ref).collect();
+        for name in ["curve25519-sha256", "mlkem768x25519-sha256", "diffie-hellman-group14-sha256"] {
+            assert!(kex.contains(&name), "{name} is missing from {kex:?}");
+        }
+        let ciphers: Vec<&str> = preferred.cipher.iter().map(AsRef::as_ref).collect();
+        for name in ["chacha20-poly1305@openssh.com", "aes256-gcm@openssh.com", "aes256-ctr"] {
+            assert!(ciphers.contains(&name), "{name} is missing from {ciphers:?}");
+        }
+        let keys: Vec<&str> = preferred.key.iter().map(|key| key.as_str()).collect();
+        for name in ["ssh-ed25519", "ecdsa-sha2-nistp256", "rsa-sha2-512"] {
+            assert!(keys.contains(&name), "{name} is missing from {keys:?}");
+        }
+    }
 }

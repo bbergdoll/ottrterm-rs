@@ -2,6 +2,7 @@
 name = "ottrterm-rs"
 version = "0.1.1"
 edition = "2024"
+rust-version = "1.100"
 description = "Cross-platform SSH terminal with a built-in SFTP browser"
 license = "MIT"
 authors = ["Brant Bergdoll"]
@@ -13,25 +14,29 @@ anyhow = "1.0.104"
 async-channel = "2.5.0"
 directories = "6"
 env_logger = "0.11.11"
-gpui = "0.2.2"
+gpui = "0.3.0"
+# The windowing backends. Its defaults leave out macOS text rendering and both Linux
+# display servers, so they are named here.
+gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11"] }
 keyring = "4"
 log = "0.4.34"
-parking_lot = "0.12.5"
-russh = { version = "0.64", default-features = false, features = ["ring", "flate2", "rsa"] }
-russh-sftp = "3"
+parking_lot = "0.13"
+# russh's default features, with ring in place of aws-lc-rs. Leaving out an algorithm
+# still compiles, but then servers that need it refuse us.
+russh = { version = "0.66", default-features = false, features = [
+    "ring", "flate2",
+    "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm",
+    "kex-dh", "kex-ecdh", "kex-mlkem", "kex-mlkem-nistp",
+    "key-ecdsa", "key-mldsa", "key-rsa", "key-encryption", "hash-sha1",
+] }
+russh-sftp = "4"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 serialport = "4.10"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "fs", "io-util", "time"] }
 
 [dev-dependencies]
-resvg = "=0.45.1"
-
-# gpui 0.2.2 pulls in xattr 0.2.3 on Linux, which uses `libc::ENOATTR`; libc
-# 0.2.190 removed that constant, so newer libc breaks the Linux build. Remove
-# this pin once gpui depends on a newer xattr.
-[target.'cfg(target_os = "linux")'.dependencies]
-libc = "=0.2.189"
+resvg = "=0.49.0"
 
 [build-dependencies]
 embed-resource = "3.0.12"

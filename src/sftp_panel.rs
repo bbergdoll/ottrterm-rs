@@ -313,10 +313,7 @@ impl SftpPanel {
             }
             let modified = |path: &PathBuf| std::fs::metadata(path).and_then(|m| m.modified()).ok();
             let mut last = modified(&local);
-            let opened = cx.update(|cx| cx.open_with_system(&local));
-            if opened.is_err() {
-                return;
-            }
+            cx.update(|cx| cx.open_with_system(&local));
             this.update(cx, |this, cx| {
                 this.set_status(format!("Editing {} — saves are uploaded automatically", entry.name), false, cx)
             })
@@ -680,7 +677,7 @@ impl Render for SftpPanel {
                     .collect()
             }),
         )
-        .track_scroll(self.scroll.clone())
+        .track_scroll(&self.scroll)
         .flex_1();
 
         div()

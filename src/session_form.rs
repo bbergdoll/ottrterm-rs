@@ -137,7 +137,7 @@ impl SessionForm {
         } else {
             this.first_field(cx)
         };
-        window.focus(&focus);
+        window.focus(&focus, cx);
         this
     }
 
@@ -152,7 +152,7 @@ impl SessionForm {
         if self.kind != kind {
             self.kind = kind;
             self.error = None;
-            window.focus(&self.first_field(cx));
+            window.focus(&self.first_field(cx), cx);
             cx.notify();
         }
     }
@@ -281,9 +281,7 @@ impl SessionForm {
             if let Ok(Ok(Some(paths))) = picked.await
                 && let Some(path) = paths.into_iter().next()
             {
-                key_path
-                    .update(cx, |f, cx| f.set_text(path.display().to_string(), cx))
-                    .ok();
+                key_path.update(cx, |f, cx| f.set_text(path.display().to_string(), cx));
             }
         })
         .detach();

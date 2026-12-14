@@ -27,6 +27,9 @@ Nothing is published unless every platform builds. The release stops if:
 - a file, the tag, or a commit new to GitHub contains one of the `PRIVATE_HOSTS`;
 - the macOS app can't be signed and notarized.
 
+Both workflows build with `scripts/ci/strip-build-paths.sh`, which keeps the runner's
+folders and user name out of the binaries, and fail if any are left.
+
 If it fails because of a login, token or runner, fix that and use **Re-run all jobs**. If
 the code has to change, bump the version and make a new tag.
 

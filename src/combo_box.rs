@@ -135,7 +135,7 @@ impl ComboBox {
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.set_text(value.clone(), cx);
                             this.close(cx);
-                            window.focus(&this.field.focus_handle(cx));
+                            window.focus(&this.field.focus_handle(cx), cx);
                         }))
                 })),
         );

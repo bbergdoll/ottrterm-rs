@@ -17,8 +17,8 @@ use async_channel::Sender;
 use gpui::{
     App, Bounds, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, Font, FontStyle,
     FontWeight, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, ScrollDelta, ScrollWheelEvent, SharedString, StrikethroughStyle, Task,
-    TextRun, UnderlineStyle, WeakEntity, Window, canvas, div, fill, point, prelude::*, px, size,
+    MouseUpEvent, Pixels, ScrollDelta, ScrollEvent, SharedString, StrikethroughStyle, Task,
+    TextAlign, TextRun, UnderlineStyle, WeakEntity, Window, canvas, div, fill, point, prelude::*, px, size,
 };
 use parking_lot::Mutex;
 
@@ -459,7 +459,7 @@ impl TerminalView {
     }
 
     fn on_mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         let (point, side) = self.grid_point(event.position);
         let kind = match event.click_count {
             2 => SelectionType::Semantic,
@@ -490,7 +490,7 @@ impl TerminalView {
         }
     }
 
-    fn on_scroll(&mut self, event: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         let lines = match event.delta {
             ScrollDelta::Lines(delta) => delta.y * 3.,
             ScrollDelta::Pixels(delta) => delta.y / self.cell_size.height,
@@ -774,11 +774,11 @@ impl Render for TerminalView {
                 MouseButton::Right,
                 cx.listener(|this, _, window, cx| {
                     // MobaXterm behaviour: right click pastes.
-                    window.focus(&this.focus);
+                    window.focus(&this.focus, cx);
                     this.paste(cx);
                 }),
             )
-            .on_scroll_wheel(cx.listener(Self::on_scroll))
+            .on_scroll(cx.listener(Self::on_scroll))
             .size_full()
             .bg(color(theme::TERM_BG))
             .p_1()
@@ -900,6 +900,8 @@ fn paint_snapshot(
             let _ = shaped.paint(
                 point(origin.x + cell_width * start as f32, y),
                 line_height,
+                TextAlign::Left,
+                None,
                 window,
                 cx,
             );

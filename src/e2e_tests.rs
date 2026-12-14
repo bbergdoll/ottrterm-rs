@@ -2,7 +2,8 @@
 //!
 //! - `OTTRTERM_TEST_ADDR`  host:port, e.g. `127.0.0.1:2222`
 //! - `OTTRTERM_TEST_USER`  login name
-//! - `OTTRTERM_TEST_KEY`   path to an unencrypted private key authorized for that user
+//! - `OTTRTERM_TEST_KEY`   path to a private key authorized for that user
+//! - `OTTRTERM_TEST_PASSPHRASE`  that key's passphrase, if it has one
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -53,7 +54,7 @@ fn params(env: &Env, known_hosts: PathBuf) -> ConnectParams {
         host: env.host.clone(),
         port: env.port,
         username: env.user.clone(),
-        password: None,
+        password: std::env::var("OTTRTERM_TEST_PASSPHRASE").ok(),
         key_path: Some(env.key.clone()),
         known_hosts: Some(known_hosts),
         use_keychain: false,
