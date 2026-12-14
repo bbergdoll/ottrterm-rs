@@ -64,7 +64,7 @@ the Windows SDK, and runs in CI). Windows only installs signed MSIX packages, an
 certificate's subject must be `CN=Brant Bergdoll`:
 
 - **Your own certificate:** `-CertificatePath cert.pfx -CertificatePassword ...`, or in CI
-  the repository secrets `MSIX_CERT_BASE64` (the .pfx, base64) and `MSIX_CERT_PASSWORD`.
+  the Actions secrets `MSIX_CERT_BASE64` (the .pfx, base64) and `MSIX_CERT_PASSWORD`.
 - **Testing:** `-DevCertificate` signs with a new self-signed certificate and saves
   `OttrTerm-test.cer` next to the package. To install, import that .cer once into
   *Local Machine → Trusted People* (needs admin).
@@ -94,8 +94,9 @@ They cover host key trust, rejection and mismatch, shell I/O through the termina
 PTY resize, recursive upload/download/rename/delete, edit-and-save, cancel, and auth failure.
 They write only to a temporary known_hosts file and a temporary remote folder, which they delete.
 
-Linux needs the usual gpui system packages (see `.github/workflows/build.yml`).
-CI builds Windows, Linux, and macOS binaries on every push.
+Linux needs the usual gpui system packages; on Debian and Ubuntu,
+`scripts/ci/install-linux-deps.sh` installs them. CI tests and builds Windows, Linux, and
+macOS on every push. [docs/RELEASING.md](docs/RELEASING.md) covers CI and releases.
 
 ## Layout
 

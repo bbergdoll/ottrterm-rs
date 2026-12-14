@@ -4,7 +4,7 @@
 
 .DESCRIPTION
   Run `cargo build --release` first. Needs the Windows 10/11 SDK (makeappx,
-  makepri, signtool), which GitHub's windows-latest runners have.
+  makepri, signtool).
 
   Windows only installs signed MSIX packages, and the certificate's subject
   must equal -Publisher. Signing, in order of preference:

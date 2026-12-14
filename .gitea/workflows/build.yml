@@ -1,58 +1,84 @@
-name: build
+name: Build
 
+# Test and build OttrTerm for every platform on each push to main and each pull
+# request, and keep the results as workflow artifacts. Releases are built by
+# release.yml. Runs on self-hosted runners, picked by their default labels.
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
+  workflow_dispatch:
+
+# A newer push to the same pull request cancels the run it replaces.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
 
 jobs:
   build:
+    name: build (${{ matrix.artifact }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
+          - runner: [self-hosted, Windows, X64]
             artifact: ottrterm-windows-x64
             path: target/release/ottrterm-rs.exe
-          - os: ubuntu-latest
+          - runner: [self-hosted, Linux, X64]
             artifact: ottrterm-linux-x64
             # Tarball with the binary, icons, menu entry and install.sh.
             path: ottrterm-rs-linux-x64.tar.gz
-          - os: macos-latest
+          - runner: [self-hosted, macOS, ARM64]
             artifact: ottrterm-macos-arm64
             path: target/release/ottrterm-rs
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v6
+      # On Windows, `bash` must be Git Bash: self-hosted runners often find the WSL
+      # launcher in System32 first, which fails without a WSL distribution.
+      - name: Put Git Bash first on PATH
+        if: runner.os == 'Windows'
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Split-Path (Get-Command git).Source
+          while ($dir -and -not (Test-Path "$dir\bin\bash.exe")) { $dir = Split-Path $dir }
+          if (-not $dir) { throw "Git Bash not found; install Git for Windows" }
+          [IO.File]::AppendAllText($env:GITHUB_PATH, "$dir\bin`n")
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Check the Metal toolchain
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          if ! xcrun -f metal >/dev/null 2>&1; then
+            echo "::error::gpui needs Xcode's Metal toolchain on this runner. Install Xcode, then run: sudo xcode-select -s /Applications/Xcode.app && xcodebuild -downloadComponent MetalToolchain"
+            exit 1
+          fi
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config cmake \
-            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev \
-            libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev \
-            libasound2-dev libssl-dev libzstd-dev libudev-dev desktop-file-utils
+        run: scripts/ci/install-linux-deps.sh desktop-file-utils
       - run: cargo test --release --locked
       - run: cargo build --release --locked
       - name: Check the Windows resources are embedded
         if: runner.os == 'Windows'
-        shell: pwsh
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
         run: |
           $info = (Get-Item target/release/ottrterm-rs.exe).VersionInfo
           if ($info.ProductName -ne 'OttrTerm') { throw "icon/version resources were not embedded" }
       - name: Package MSIX
         if: runner.os == 'Windows'
-        shell: pwsh
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
         env:
           # Optional: a .pfx (base64) whose subject is "CN=Brant Bergdoll".
           # Without it the package is built unsigned.
           MSIX_CERT_BASE64: ${{ secrets.MSIX_CERT_BASE64 }}
           MSIX_CERT_PASSWORD: ${{ secrets.MSIX_CERT_PASSWORD }}
         run: ./scripts/package-msix.ps1
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v3
         if: runner.os == 'Windows'
         with:
           name: ottrterm-windows-x64-msix
@@ -62,16 +88,17 @@ jobs:
       - name: Package MSIX for the Microsoft Store
         id: store
         if: runner.os == 'Windows'
-        shell: pwsh
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
         run: |
+          $ErrorActionPreference = 'Stop'
           $identity = Get-Content packaging/windows/store-identity.json -Raw | ConvertFrom-Json
           if (-not $identity.IdentityName) {
             Write-Host "No Store identity yet; skipping."
             exit 0
           }
           ./scripts/package-msix.ps1 -Store
-          "built=true" >> $env:GITHUB_OUTPUT
-      - uses: actions/upload-artifact@v7
+          [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "built=true`n")
+      - uses: actions/upload-artifact@v3
         if: runner.os == 'Windows' && steps.store.outputs.built == 'true'
         with:
           name: ottrterm-windows-x64-store-msix
@@ -81,9 +108,10 @@ jobs:
         run: |
           desktop-file-validate assets/app-icons/linux/dev.ottrterm.OttrTerm.desktop
           d=ottrterm-rs-linux-x64
+          rm -rf "$d" "$RUNNER_TEMP/$d" "$RUNNER_TEMP/prefix"
           install -Dm755 target/release/ottrterm-rs "$d/bin/ottrterm-rs"
           install -Dm755 scripts/install-linux.sh "$d/install.sh"
-          install -Dm644 assets/app-icons/linux/dev.ottrterm.OttrTerm.desktop             "$d/share/applications/dev.ottrterm.OttrTerm.desktop"
+          install -Dm644 assets/app-icons/linux/dev.ottrterm.OttrTerm.desktop "$d/share/applications/dev.ottrterm.OttrTerm.desktop"
           mkdir -p "$d/share/icons"
           cp -r assets/app-icons/linux/hicolor "$d/share/icons/"
           cp LICENSE README.md "$d/"
@@ -94,7 +122,9 @@ jobs:
           test -x "$RUNNER_TEMP/prefix/bin/ottrterm-rs"
           test -f "$RUNNER_TEMP/prefix/share/icons/hicolor/256x256/apps/ottrterm-rs.png"
           desktop-file-validate "$RUNNER_TEMP/prefix/share/applications/dev.ottrterm.OttrTerm.desktop"
-      - uses: actions/upload-artifact@v7
+      # v3: later versions refuse to run on servers other than github.com.
+      - uses: actions/upload-artifact@v3
         with:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.path }}
+          if-no-files-found: error
