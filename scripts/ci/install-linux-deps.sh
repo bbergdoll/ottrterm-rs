@@ -8,10 +8,10 @@
 set -euo pipefail
 
 packages=(
-    build-essential pkg-config cmake
+    build-essential pkg-config
     libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev
     libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev
-    libasound2-dev libssl-dev libzstd-dev libudev-dev
+    libudev-dev
     "$@"
 )
 
