@@ -70,7 +70,7 @@ impl Dialog {
             danger,
             callback: Some(callback),
         };
-        window.focus(&this.focus_handle(cx));
+        window.focus(&this.focus_handle(cx), cx);
         this
     }
 

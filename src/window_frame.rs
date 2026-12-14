@@ -125,6 +125,7 @@ impl Workspace {
                             blur_radius: RESIZE_MARGIN / 2.,
                             spread_radius: px(0.),
                             offset: point(px(0.), px(1.)),
+                            inset: false,
                         }])
                     })
                     // The margin's refresh-on-move shouldn't fire over content.

@@ -102,9 +102,9 @@ impl TextField {
             "escape" => cx.emit(TextFieldEvent::Cancel),
             "tab" => {
                 if ks.modifiers.shift {
-                    window.focus_prev();
+                    window.focus_prev(cx);
                 } else {
-                    window.focus_next();
+                    window.focus_next(cx);
                 }
             }
             "v" if cmd => {
@@ -171,7 +171,7 @@ impl Render for TextField {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
-                    window.focus(&this.focus);
+                    window.focus(&this.focus, cx);
                     this.cursor = this.text.len();
                     cx.notify();
                 }),

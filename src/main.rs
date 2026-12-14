@@ -21,7 +21,7 @@ mod window_frame;
 mod workspace;
 
 use gpui::{
-    App, Application, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds,
+    App, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds,
     WindowDecorations, WindowOptions, actions, prelude::*, px, size,
 };
 
@@ -34,14 +34,15 @@ fn main() {
     // Start the SSH runtime up front so the first connection is instant.
     ssh::runtime();
 
-    Application::new().with_assets(assets::Assets).run(|cx: &mut App| {
+    gpui_platform::application().with_assets(assets::Assets).run(|cx: &mut App| {
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
         cx.set_menus(vec![Menu {
             name: "OttrTerm".into(),
+            disabled: false,
             items: vec![MenuItem::action("Quit OttrTerm", Quit)],
         }]);
-        cx.on_window_closed(|cx| {
+        cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();
             }
@@ -49,7 +50,7 @@ fn main() {
         .detach();
 
         let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
-        cx.open_window(
+        let window = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(TitlebarOptions {
@@ -62,9 +63,12 @@ fn main() {
                 ..Default::default()
             },
             |window, cx| cx.new(|cx| Workspace::new(window, cx)),
-        )
-        .expect("failed to open window");
-        cx.activate(true);
+        );
+        cx.spawn(async move |cx| {
+            window.await.expect("failed to open window");
+            cx.update(|cx| cx.activate(true));
+        })
+        .detach();
     });
 }
 
