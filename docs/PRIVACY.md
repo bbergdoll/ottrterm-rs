@@ -61,4 +61,6 @@ date before that version is released.
 
 ## Contact
 
-Questions about this policy: [CONTACT EMAIL OR URL]
+Questions about this policy: open an issue at
+<https://github.com/bbergdoll/ottrterm-rs/issues>. Issues are public, so please leave out
+anything private.
