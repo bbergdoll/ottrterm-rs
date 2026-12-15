@@ -282,7 +282,7 @@ impl SftpPanel {
     }
 
     /// Downloads to a temp file, opens it with the system editor, and uploads
-    /// it again whenever it is saved (as MobaXterm does).
+    /// it again whenever it is saved.
     fn edit(&mut self, entry: RemoteEntry, cx: &mut Context<Self>) {
         let Some(sftp) = self.sftp.clone() else { return };
         let nonce = SystemTime::now()

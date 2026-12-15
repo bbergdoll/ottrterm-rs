@@ -1,131 +1,227 @@
-# OttrTerm (ottrterm-rs)
+<p align="center"><img src="assets/app-icons/linux/hicolor/256x256/apps/ottrterm-rs.png" width="112" alt="OttrTerm icon"></p>
 
-A cross-platform (Windows, Linux, macOS) SSH client in the spirit of MobaXterm,
-written in Rust with [gpui](https://gpui.rs).
+<h1 align="center">OttrTerm</h1>
 
-This is a vibe-coded project, built to learn about [Claude](https://claude.com) and gpui.
+<p align="center"><b>A fast, free SSH terminal with a built-in file browser.</b><br>
+Saved sessions, tabbed terminals, SFTP and serial ports in one window, on Windows, macOS and Linux.</p>
+
+<p align="center">
+  <a href="https://github.com/bbergdoll/ottrterm-rs/releases/latest"><img src="https://img.shields.io/github/v/release/bbergdoll/ottrterm-rs?label=version&color=4a85dd" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/Windows-x64-4a85dd" alt="Windows x64">
+  <img src="https://img.shields.io/badge/macOS-Apple%20silicon-4a85dd" alt="macOS on Apple silicon">
+  <img src="https://img.shields.io/badge/Linux-x64-4a85dd" alt="Linux x64">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4a85dd" alt="MIT license"></a>
+</p>
+
+<p align="center"><img src=".github/assets/terminal.jpg" alt="OttrTerm with two SSH sessions in tabs: the remote files on the left and the terminal on the right"></p>
+
+<div align="center">
+
+### Download
+
+| System | File | To install |
+| --- | --- | --- |
+| **Windows** | `OttrTerm-…-windows-x64.exe` | Run it; there is nothing to install |
+| **macOS** (Apple silicon) | `OttrTerm-…-macos-arm64.zip` | Unzip it and move OttrTerm to Applications |
+| **Linux** | `OttrTerm-…-linux-x64.tar.gz` | Unpack it and run `./install.sh` |
+
+**[Get the latest release](https://github.com/bbergdoll/ottrterm-rs/releases/latest)** · [Build from source](docs/DEVELOPMENT.md)
+
+</div>
+
+<table align="center">
+  <tr>
+    <td align="center" width="25%"><h3>1</h3>login for the terminal<br>and its files</td>
+    <td align="center" width="25%"><h3>10,000</h3>lines of scrollback<br><sub>in every tab</sub></td>
+    <td align="center" width="25%"><h3>3</h3>platforms, one app<br><sub>Windows, macOS, Linux</sub></td>
+    <td align="center" width="25%"><h3>0</h3>accounts or telemetry<br><sub>free and open source</sub></td>
+  </tr>
+</table>
+
+## Why OttrTerm
+
+- **Your files are next to your terminal.** Open an SSH session and the sidebar shows the
+  server's files. Switch tabs and the file browser switches with you.
+- **You log in once.** The file browser uses the terminal's own connection, so there is no
+  second login and no separate file transfer program.
+- **Remote files open in your own editor.** Click **Edit**, and each time you save, the
+  file is uploaded again.
+- **Your passwords stay safe.** They are saved only if you say so, and only in your
+  operating system's credential store.
+- **It's yours.** No account, no license and no telemetry. A native, GPU-rendered app
+  written in Rust and built on [GPUI](https://gpui.rs).
 
 ## Features
 
-- **Saved SSH sessions**: host, port, user, private key, and start folder.
-- **Folders**: organize saved sessions into folders. Drag a session onto a folder (or set
-  its Folder field) to file it; drop it outside any folder to move it back to the top level.
-- **Export and import**: save your sessions and folders to a JSON file, and import one on
-  another machine. Importing merges: sessions you already have are skipped. Exports never
-  contain passwords or private key paths.
-- **Optional password saving**: after you log in with a typed password, OttrTerm asks
-  whether to save it. A saved password goes only to the OS credential store (Windows
-  Credential Manager, macOS Keychain, or the Secret Service on Linux), never to OttrTerm's
-  own files. **Forget password** removes it, and deleting a session does too. If a saved
-  password stops working, you're asked for the new one.
-- **Quick connect**: type `user@host[:port]` in the sidebar, or a serial port such as
-  `COM3` or `/dev/ttyUSB0` (add `@9600` for another baud rate).
-- **Serial port sessions**: pick the session type *Serial* to connect to a device over a
-  serial port. OttrTerm lists the ports it finds, with their device names, and the common
-  baud rates; you can also type any port or rate. *Advanced settings* sets data bits, stop
-  bits, parity, flow control and line endings: what Enter sends (CR, LF or CR+LF) and
-  whether to add a CR to each received LF, or an LF to each received CR, for devices whose
-  output stair-steps or overwrites itself. *Reset to defaults* restores 115200 8N1, no flow
-  control, Enter sends CR, received text as is. On Linux you need to be in the `dialout`
-  group to open serial ports.
-- **Tabbed terminals**: xterm-256color emulation from [Alacritty](https://alacritty.org)'s
-  terminal engine (`alacritty_terminal`), 10k lines of scrollback.
-  Selecting text copies it, right-click pastes, and Ctrl+Shift+C/V (Cmd+C/V on macOS) also work.
-- **SFTP browser that follows the active tab**: it uses the same authenticated
-  connection as the terminal, so you never log in twice.
-  - Browse, go up or home, type a path, show or hide dotfiles
-  - Upload files or folders (button, or drag and drop from your file manager)
-  - Download files or folders, with progress and cancel
-  - **Edit**: opens a remote file in your default editor and uploads it again each time you save
-  - Rename, new folder, recursive delete (with confirmation), copy path
-- **Host key checking** against `~/.ssh/known_hosts`. Unknown keys need your approval,
-  and changed keys are refused.
-- **Authentication order**: the chosen key (or `~/.ssh/id_ed25519`, `id_ecdsa`, `id_rsa`),
-  then password, then keyboard-interactive. If every key is rejected, you are asked for a password.
-- Press **R** in a closed tab to reconnect.
+<table>
+  <tr>
+    <td width="33%" valign="top"><img src=".github/assets/files.jpg" alt="The SFTP browser beside the terminal, with a file selected"><br><b>File browser</b><br>Upload, download, edit, rename and delete, next to the terminal.</td>
+    <td width="33%" valign="top"><img src=".github/assets/sessions.jpg" alt="Saved sessions grouped into two folders"><br><b>Saved sessions</b><br>Keep SSH and serial sessions in folders, and double-click to connect.</td>
+    <td width="33%" valign="top"><img src=".github/assets/serial.jpg" alt="The serial session form with its advanced settings open"><br><b>Serial ports</b><br>Pick a port and baud rate, and set framing, flow control and line endings.</td>
+  </tr>
+</table>
 
-Sessions are stored in `sessions.json` in your platform's config folder:
-`%APPDATA%\OttrTerm\OttrTerm\config` (Windows), `~/.config/ottrterm` (Linux), or
-`~/Library/Application Support/dev.OttrTerm.OttrTerm` (macOS).
+- **Tabbed terminals**: xterm-256color emulation from [Alacritty](https://alacritty.org)'s terminal engine.
+- **Quick connect**: type `user@host` or a serial port and go, without saving a session.
+- **SFTP transfers**: files and whole folders, with drag and drop, progress and cancel.
+- **Password, key and keyboard-interactive logins**, with optional password saving.
+- **Host key checking** against `~/.ssh/known_hosts`: you approve new servers, and changed keys are refused.
+- **Export and import** of sessions and folders, to move them to another computer.
 
-## Building
+## Using OttrTerm
 
-```bash
-cargo run --release
-```
+1. **Add a session.** Click **+** in the sidebar, choose **SSH** or **Serial**, and fill in
+   the form. For a one-off connection, type `user@host[:port]` in **Quick connect** instead.
+2. **Connect.** Double-click the session. The first time you connect to a server, OttrTerm
+   shows its key and asks whether you trust it.
+3. **Work with files.** The **SFTP browser** tab shows the files of the session you're
+   looking at. Drop files on it to upload them.
+4. **Reconnect.** If a connection closes, press **R** in its tab.
 
-On macOS, `scripts/bundle-macos.sh` builds a signed `target/release/bundle/OttrTerm.app`.
-It signs with your first code-signing identity; set `SIGN_IDENTITY` to choose one, or
-`SIGN_IDENTITY=-` for an ad-hoc signature.
+<details>
+<summary><b>Working with remote files</b></summary>
 
-On Windows, the app icon and version details are built into `ottrterm-rs.exe` (see `build.rs`).
-`scripts/package-msix.ps1` packages it as `target\msix\OttrTerm_<version>_x64.msix` (it needs
-the Windows SDK, and runs in CI). Windows only installs signed MSIX packages, and the
-certificate's subject must be `CN=Brant Bergdoll`:
+- **Get around:** double-click a folder, go up or home, or type a path. The eye button
+  shows or hides hidden files.
+- **Upload** files or folders with the buttons, or drag them in from your file manager.
+- **Download** a file or a folder. Transfers show their progress and can be cancelled.
+- **Edit** opens a file in your default editor and uploads it again each time you save.
+- **Rename**, **New folder**, **Copy path** and **Delete** do what they say. Deleting a
+  folder deletes everything in it, so OttrTerm asks first.
 
-- **Your own certificate:** `-CertificatePath cert.pfx -CertificatePassword ...`, or in CI
-  the Actions secrets `MSIX_CERT_BASE64` (the .pfx, base64) and `MSIX_CERT_PASSWORD`.
-- **Testing:** `-DevCertificate` signs with a new self-signed certificate and saves
-  `OttrTerm-test.cer` next to the package. To install, import that .cer once into
-  *Local Machine → Trusted People* (needs admin).
-- **Microsoft Store:** upload the unsigned package; the Store signs it.
+</details>
 
-On Linux, desktops show an app's icon only once it is installed with a menu entry. After
-`cargo build --release`, run `scripts/install-linux.sh` (per user, into `~/.local`), or
-`sudo PREFIX=/usr/local scripts/install-linux.sh` for everyone. The CI download for Linux is
-a `.tar.gz` that includes the same script as `install.sh`. Add `--uninstall` to remove it.
+<details>
+<summary><b>Organizing, exporting and importing sessions</b></summary>
 
-App icons for every platform are in `assets/app-icons/`.
+Drag a session onto a folder to file it there, or type the folder's name in the session's
+**Folder** field. Drop it outside any folder to move it back to the top level.
 
-### End-to-end tests
+**Export sessions** saves your sessions and folders to a JSON file, without passwords or
+private key paths. **Import sessions** adds them on another computer and skips any you
+already have.
 
-`cargo test` always runs the unit tests. The SSH/SFTP end-to-end tests also run when
-these variables point to a real server (they are skipped otherwise):
+</details>
 
-```bash
-OTTRTERM_TEST_ADDR=127.0.0.1:2222 OTTRTERM_TEST_USER=ubuntu OTTRTERM_TEST_KEY=/path/to/key cargo test
-```
+<details>
+<summary><b>Connecting to a serial device</b></summary>
 
-Set `OTTRTERM_TEST_PW_USER` and `OTTRTERM_TEST_PW` (a user that logs in with a password)
-to also test password saving. That test creates one real credential-store entry and always
-removes it.
+Choose **Serial** as the session type. OttrTerm lists the ports it finds with their device
+names, and the common baud rates; you can also type any port or rate. Quick connect takes
+ports too: `COM3`, or `/dev/ttyUSB0@9600` to set the baud rate.
 
-They cover host key trust, rejection and mismatch, shell I/O through the terminal emulator,
-PTY resize, recursive upload/download/rename/delete, edit-and-save, cancel, and auth failure.
-They write only to a temporary known_hosts file and a temporary remote folder, which they delete.
+**Advanced settings** has data bits, stop bits, parity, flow control and line endings:
 
-Linux needs the usual gpui system packages; on Debian and Ubuntu,
-`scripts/ci/install-linux-deps.sh` installs them. CI tests and builds Windows, Linux, and
-macOS on every push. [docs/RELEASING.md](docs/RELEASING.md) covers CI and releases.
+- **Enter sends** CR, LF or CR+LF.
+- **Received** can add a CR to each LF, for devices whose output runs down the screen like
+  a staircase, or an LF to each CR, for devices whose lines overwrite each other.
 
-## Layout
+**Reset to defaults** goes back to 115200 baud, 8N1, no flow control, with Enter sending CR
+and received text shown as is.
 
-| File | Purpose |
+</details>
+
+<details>
+<summary><b>Logging in, and saving passwords</b></summary>
+
+OttrTerm tries the session's private key first, or `id_ed25519`, `id_ecdsa` and `id_rsa`
+from `~/.ssh` if you didn't choose one. Then it tries your password, then
+keyboard-interactive. If no key is accepted, it asks for a password.
+
+After you log in with a typed password, it offers to save it in Windows Credential Manager,
+the macOS Keychain or the Secret Service on Linux. If a saved password stops working,
+you're asked for the new one. **Forget saved password** removes it, and so does deleting the
+session.
+
+</details>
+
+<details>
+<summary><b>Copy, paste and keyboard shortcuts</b></summary>
+
+| Action | Windows, Linux | macOS |
+|---|---|---|
+| Copy | Select text, or Ctrl+Shift+C | Select text, or ⌘C |
+| Paste | Right-click, Ctrl+Shift+V or Shift+Insert | Right-click or ⌘V |
+| Reconnect a closed tab | R | R |
+| Quit | Close the window | ⌘Q |
+
+</details>
+
+## FAQ
+
+<details>
+<summary><b>Does it send my data anywhere?</b></summary>
+
+Only to the servers you connect to. There are no accounts, analytics or update checks. See
+the [privacy policy](docs/PRIVACY.md).
+
+</details>
+
+<details>
+<summary><b>Where are my sessions stored?</b></summary>
+
+In `sessions.json`, which never contains passwords:
+
+| System | Folder |
 |---|---|
-| `src/ssh.rs` | russh connection on a background tokio runtime: auth, host keys, PTY shell, SFTP channel |
-| `src/sftp.rs` | Remote listing, recursive upload/download/delete, progress |
-| `src/terminal.rs` | Terminal emulation, keyboard and mouse handling, grid painting |
-| `src/sftp_panel.rs` | The SFTP browser UI |
-| `src/workspace.rs` | Main window: sidebar, tabs, modals |
-| `src/session_form.rs`, `src/dialog.rs`, `src/text_field.rs` | Forms and inputs |
+| Windows | `%APPDATA%\OttrTerm\OttrTerm\config` |
+| macOS | `~/Library/Application Support/dev.OttrTerm.OttrTerm` |
+| Linux | `~/.config/ottrterm` |
 
-## Built with
+</details>
 
-- [gpui](https://gpui.rs), the UI framework from the Zed editor (Apache-2.0)
+<details>
+<summary><b>Why won't it connect after a server's key changed?</b></summary>
+
+A changed key can mean that the server was reinstalled, or that something is posing as it,
+so OttrTerm refuses to connect. If you know why the key changed, remove the server's old
+line from `~/.ssh/known_hosts` and connect again.
+
+</details>
+
+<details>
+<summary><b>Why can't I open a serial port on Linux?</b></summary>
+
+Your user needs permission. On Debian and Ubuntu, run `sudo usermod -aG dialout $USER`, then
+log out and back in.
+
+</details>
+
+<details>
+<summary><b>How do I remove it from Linux?</b></summary>
+
+Run `./install.sh --uninstall` from the folder you unpacked. The script installs for your
+user only; for everyone, run `sudo PREFIX=/usr/local ./install.sh`, and use the same
+`PREFIX` to uninstall.
+
+</details>
+
+## Building and contributing
+
+You need Rust (from [rustup.rs](https://rustup.rs)), plus Xcode on macOS, the MSVC build
+tools on Windows, or a few development packages on Linux.
+
+```sh
+cargo run --release   # the app
+cargo test            # tests
+```
+
+The [developer guide](docs/DEVELOPMENT.md) covers the platform requirements, packaging,
+end-to-end tests and how the code is laid out. [CI and releases](docs/RELEASING.md) has its
+own page.
+
+## Acknowledgements
+
+OttrTerm is a vibe-coded project, built to learn about [Claude](https://claude.com) and
+GPUI. It stands on:
+
+- [GPUI](https://gpui.rs), the UI framework of the Zed editor
 - [alacritty_terminal](https://github.com/alacritty/alacritty), the terminal emulation
-  library behind Alacritty (Apache-2.0). OttrTerm uses it as a library; it does not
-  include Alacritty's own code or UI.
-- [russh](https://github.com/warp-tech/russh) and [russh-sftp](https://github.com/AspectUnk/russh-sftp)
-  for SSH and SFTP
-
-## Privacy
-
-OttrTerm collects nothing and only connects to the SSH servers you choose. See
-[docs/PRIVACY.md](docs/PRIVACY.md).
+  library behind Alacritty. OttrTerm doesn't include Alacritty's own app or interface.
+- [russh](https://github.com/warp-tech/russh) and
+  [russh-sftp](https://github.com/AspectUnk/russh-sftp), for SSH and SFTP
 
 ## License
 
-MIT. Copyright (c) 2026 Brant Bergdoll. See [LICENSE](LICENSE).
-
-The libraries OttrTerm uses keep their own licenses, all of which allow use in an
-MIT-licensed project (mostly MIT and/or Apache-2.0).
+[MIT](LICENSE). The libraries OttrTerm uses keep their own licenses, all of which allow use
+in an MIT-licensed project (mostly MIT and/or Apache-2.0).
