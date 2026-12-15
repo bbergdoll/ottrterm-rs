@@ -1,6 +1,6 @@
 [package]
 name = "ottrterm-rs"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 rust-version = "1.100"
 description = "Cross-platform SSH terminal with a built-in SFTP browser"
