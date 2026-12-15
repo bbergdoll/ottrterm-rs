@@ -485,7 +485,7 @@ impl TerminalView {
     fn on_mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         if self.selecting {
             self.selecting = false;
-            // MobaXterm behaviour: selecting text copies it.
+            // Selecting text copies it, with no extra keystroke.
             self.copy_selection(cx);
         }
     }
@@ -773,7 +773,7 @@ impl Render for TerminalView {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|this, _, window, cx| {
-                    // MobaXterm behaviour: right click pastes.
+                    // Right click pastes; there is no context menu.
                     window.focus(&this.focus, cx);
                     this.paste(cx);
                 }),

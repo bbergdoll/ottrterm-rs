@@ -264,7 +264,7 @@ async fn run(
         .await?;
     channel.request_shell(false).await?;
 
-    // MobaXterm-style: the file browser rides on the same authenticated connection.
+    // One login for both: the file browser rides on the same authenticated connection.
     let sftp = match open_sftp(&session).await {
         Ok(sftp) => Some(Arc::new(sftp)),
         Err(err) => {
