@@ -207,10 +207,16 @@ impl TerminalView {
                 {
                     self.workspace
                         .update(cx, |ws, cx| {
-                            ws.confirm(
+                            // Either button leaves the login running: the server
+                            // is waiting for the page, not for this dialog.
+                            ws.ask(
                                 "Server login link",
-                                format!("The server asks you to visit:\n\n{url}"),
+                                format!(
+                                    "The server asks you to visit:\n\n{url}\n\n\
+                                     The connection continues once you finish there."
+                                ),
                                 "Open in browser",
+                                "Already open",
                                 move |accepted, _, cx| {
                                     if accepted {
                                         cx.open_url(&url);
