@@ -1,4 +1,4 @@
-//! Create / edit a session bookmark (SSH or serial port), or connect to one ad hoc.
+//! Create / edit a session bookmark (SSH, serial port or local terminal), or connect to one ad hoc.
 
 use gpui::{
     App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable, PathPromptOptions,
@@ -7,6 +7,7 @@ use gpui::{
 
 use crate::combo_box::{ComboBox, ComboOption};
 use crate::config::SessionConfig;
+use crate::local::LocalSettings;
 use crate::serial::{
     self, COMMON_BAUD_RATES, FlowControl, Parity, ReceiveNewline, SendNewline, SerialSettings,
 };
@@ -28,6 +29,7 @@ pub enum SessionFormEvent {
 enum Kind {
     Ssh,
     Serial,
+    Local,
 }
 
 pub struct SessionForm {
@@ -47,6 +49,9 @@ pub struct SessionForm {
     baud_rate: Entity<ComboBox>,
     serial: SerialSettings,
     advanced_open: bool,
+    // Local
+    shell: Entity<TextField>,
+    local_dir: Entity<TextField>,
     error: Option<SharedString>,
 }
 
@@ -97,7 +102,19 @@ impl SessionForm {
             field
         };
 
-        let kind = if session.serial.is_some() { Kind::Serial } else { Kind::Ssh };
+        let kind = if session.serial.is_some() {
+            Kind::Serial
+        } else if session.local.is_some() {
+            Kind::Local
+        } else {
+            Kind::Ssh
+        };
+        let local = session.local.clone().unwrap_or_default();
+        let shell_hint = if cfg!(windows) {
+            "default: PowerShell, or e.g. wsl -d Ubuntu"
+        } else {
+            "default: your login shell"
+        };
         let mut settings = session.serial.clone().unwrap_or_default();
         let ports = port_options();
         if settings.port.is_empty()
@@ -118,6 +135,8 @@ impl SessionForm {
         let this = Self {
             index,
             kind,
+            shell: field(1, local.shell.unwrap_or_default(), shell_hint, false),
+            local_dir: field(2, local.start_dir.unwrap_or_default(), "home folder", false),
             host: field(1, session.host.clone(), "hostname or IP", false),
             port: field(2, session.port.to_string(), "22", false),
             username: field(3, session.username.clone(), "user", false),
@@ -145,6 +164,7 @@ impl SessionForm {
         match self.kind {
             Kind::Ssh => self.host.focus_handle(cx),
             Kind::Serial => self.serial_port.read(cx).field().focus_handle(cx),
+            Kind::Local => self.shell.focus_handle(cx),
         }
     }
 
@@ -210,6 +230,19 @@ impl SessionForm {
             });
         }
 
+        if self.kind == Kind::Local {
+            return Some(SessionConfig {
+                name,
+                folder,
+                local: Some(LocalSettings {
+                    shell: optional(text(&self.shell, cx)),
+                    start_dir: optional(text(&self.local_dir, cx)),
+                }),
+                port: 22,
+                ..Default::default()
+            });
+        }
+
         let mut host = text(&self.host, cx);
         let mut username = text(&self.username, cx);
         let port_text = text(&self.port, cx);
@@ -243,6 +276,7 @@ impl SessionForm {
             start_dir: optional(text(&self.start_dir, cx)),
             folder,
             serial: None,
+            local: None,
         })
     }
 
@@ -269,19 +303,19 @@ impl SessionForm {
         }
     }
 
-    fn browse_key(&mut self, cx: &mut Context<Self>) {
+    /// Lets the user pick a file, or a folder, for `field`.
+    fn browse(&self, field: Entity<TextField>, folder: bool, prompt: &'static str, cx: &mut Context<Self>) {
         let picked = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
+            files: !folder,
+            directories: folder,
             multiple: false,
-            prompt: Some("Select private key".into()),
+            prompt: Some(prompt.into()),
         });
-        let key_path = self.key_path.clone();
         cx.spawn(async move |_, cx| {
             if let Ok(Ok(Some(paths))) = picked.await
                 && let Some(path) = paths.into_iter().next()
             {
-                key_path.update(cx, |f, cx| f.set_text(path.display().to_string(), cx));
+                field.update(cx, |f, cx| f.set_text(path.display().to_string(), cx));
             }
         })
         .detach();
@@ -303,10 +337,32 @@ impl SessionForm {
                     .gap_2()
                     .child(div().flex_1().child(self.key_path.clone()))
                     .child(button("browse-key", "Browse…", false).on_click(
-                        cx.listener(|this, _, _, cx| this.browse_key(cx)),
+                        cx.listener(|this, _, _, cx| {
+                            this.browse(this.key_path.clone(), false, "Select private key", cx)
+                        }),
                     )),
             ))
             .child(row("Start folder", self.start_dir.clone()))
+    }
+
+    fn render_local(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(row("Shell", self.shell.clone()))
+            .child(row(
+                "Start folder",
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(div().flex_1().child(self.local_dir.clone()))
+                    .child(button("browse-local-dir", "Browse…", false).on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.browse(this.local_dir.clone(), true, "Select start folder", cx)
+                        }),
+                    )),
+            ))
     }
 
     fn render_serial(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -504,9 +560,12 @@ impl Render for SessionForm {
         let title = match (self.index.is_some(), self.kind) {
             (true, Kind::Ssh) => "Edit SSH session",
             (true, Kind::Serial) => "Edit serial session",
+            (true, Kind::Local) => "Edit local session",
             (false, Kind::Ssh) => "SSH session",
             (false, Kind::Serial) => "Serial session",
+            (false, Kind::Local) => "Local session",
         };
+        let connect_label = if self.kind == Kind::Local { "Open" } else { "Connect" };
         let this = cx.entity();
         div()
             .w(px(520.))
@@ -530,7 +589,7 @@ impl Render for SessionForm {
                 "Type",
                 segmented(
                     "session-kind",
-                    &[(Kind::Ssh, "SSH"), (Kind::Serial, "Serial")],
+                    &[(Kind::Ssh, "SSH"), (Kind::Serial, "Serial"), (Kind::Local, "Local")],
                     self.kind,
                     move |kind, window, cx| this.update(cx, |form, cx| form.set_kind(kind, window, cx)),
                 ),
@@ -538,6 +597,7 @@ impl Render for SessionForm {
             .map(|d| match self.kind {
                 Kind::Ssh => d.child(self.render_ssh(cx)),
                 Kind::Serial => d.child(self.render_serial(cx)),
+                Kind::Local => d.child(self.render_local(cx)),
             })
             .child(row("Name", self.name.clone()))
             .child(row("Folder", self.folder.clone()))
@@ -556,7 +616,7 @@ impl Render for SessionForm {
                     .child(button("form-save", "Save", false).on_click(
                         cx.listener(|this, _, window, cx| this.save(window, cx)),
                     ))
-                    .child(button("form-connect", "Connect", true).on_click(
+                    .child(button("form-connect", connect_label, true).on_click(
                         cx.listener(|this, _, window, cx| this.connect(window, cx)),
                     )),
             )

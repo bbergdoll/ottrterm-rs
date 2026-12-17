@@ -1,4 +1,4 @@
-//! Saved session bookmarks (SSH or serial), persisted as JSON in the
+//! Saved session bookmarks (SSH, serial or local), persisted as JSON in the
 //! platform config dir.
 //!
 //! Passwords are never written to this file. If the user chooses to save one,
@@ -15,6 +15,7 @@ use std::path::PathBuf;
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::local::LocalSettings;
 use crate::serial::SerialSettings;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -36,6 +37,9 @@ pub struct SessionConfig {
     /// Set for a serial-port session; the SSH fields above are then unused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub serial: Option<SerialSettings>,
+    /// Set for a local terminal; the SSH fields above are then unused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local: Option<LocalSettings>,
 }
 
 fn default_port() -> u16 {
@@ -51,16 +55,19 @@ impl SessionConfig {
         }
     }
 
-    /// Account name for this login in the OS credential store; serial
-    /// sessions have no login, so no account.
+    /// Account name for this login in the OS credential store; only
+    /// SSH sessions have a login.
     pub fn account(&self) -> Option<String> {
-        self.serial
-            .is_none()
+        (self.serial.is_none() && self.local.is_none())
             .then(|| crate::secrets::account(&self.username, &self.host, self.port))
     }
 
-    /// `user@host[:port]`, or for serial `COM3 · 115200 8N1`.
+    /// `user@host[:port]`, or for serial `COM3 · 115200 8N1`,
+    /// or for a local terminal its shell and folder.
     pub fn target(&self) -> String {
+        if let Some(local) = &self.local {
+            return local.summary();
+        }
         if let Some(serial) = &self.serial {
             return format!("{} · {}", serial.port, serial.summary());
         }
@@ -104,6 +111,8 @@ struct ExportedSession {
     folder: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     serial: Option<SerialSettings>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    local: Option<LocalSettings>,
 }
 
 const EXPORT_FORMAT: &str = "ottrterm-sessions";
@@ -137,6 +146,9 @@ pub fn clean_folder(name: Option<&str>) -> Option<String> {
 }
 
 fn same_session(a: &SessionConfig, b: &SessionConfig) -> bool {
+    if a.local.is_some() || b.local.is_some() {
+        return a.name.trim() == b.name.trim() && a.local == b.local;
+    }
     if a.serial.is_some() || b.serial.is_some() {
         return a.name.trim() == b.name.trim()
             && a.serial.as_ref().map(|s| &s.port) == b.serial.as_ref().map(|s| &s.port);
@@ -263,6 +275,7 @@ impl Store {
                     start_dir: s.start_dir.clone(),
                     folder: s.folder.clone(),
                     serial: s.serial.clone(),
+                    local: s.local.clone(),
                 })
                 .collect(),
         };
@@ -283,7 +296,7 @@ impl Store {
             }
         }
         for imported in file.sessions {
-            if imported.host.trim().is_empty() && imported.serial.is_none() {
+            if imported.host.trim().is_empty() && imported.serial.is_none() && imported.local.is_none() {
                 continue;
             }
             let session = SessionConfig {
@@ -295,6 +308,7 @@ impl Store {
                 start_dir: imported.start_dir.filter(|d| !d.trim().is_empty()),
                 folder: clean_folder(imported.folder.as_deref()),
                 serial: imported.serial,
+                local: imported.local,
             };
             if self.sessions.iter().any(|s| same_session(s, &session)) {
                 report.skipped += 1;
@@ -348,6 +362,7 @@ mod tests {
             start_dir: Some("/srv".into()),
             folder: folder.map(Into::into),
             serial: None,
+            local: None,
         }
     }
 
@@ -377,6 +392,29 @@ mod tests {
         assert_eq!(report.added, 1);
         assert_eq!(other.sessions[0], console);
         assert_eq!(other.merge(&store.export_json().unwrap()).unwrap().skipped, 1);
+    }
+
+    #[test]
+    fn local_sessions_round_trip_through_export() {
+        let local = |name: &str, shell: Option<&str>| SessionConfig {
+            name: name.into(),
+            local: Some(LocalSettings {
+                shell: shell.map(Into::into),
+                start_dir: None,
+            }),
+            ..Default::default()
+        };
+        let mut store = Store::default();
+        store.sessions.push(local("", None));
+        store.sessions.push(local("Ubuntu", Some("wsl -d Ubuntu")));
+        assert_eq!(store.sessions[0].display_name(), "Local terminal");
+        assert_eq!(store.sessions[1].target(), "wsl -d Ubuntu");
+        assert_eq!(store.sessions[0].account(), None);
+
+        let mut other = Store::default();
+        assert_eq!(other.merge(&store.export_json().unwrap()).unwrap().added, 2);
+        assert_eq!(other.sessions, store.sessions);
+        assert_eq!(other.merge(&store.export_json().unwrap()).unwrap().skipped, 2);
     }
 
     #[test]

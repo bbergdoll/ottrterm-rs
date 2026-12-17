@@ -56,7 +56,7 @@ Saved sessions, tabbed terminals, SFTP and serial ports in one window, on Window
 <table>
   <tr>
     <td width="33%" valign="top"><img src=".github/assets/files.jpg" alt="The SFTP browser beside the terminal, with a file selected"><br><b>File browser</b><br>Upload, download, edit, rename and delete, next to the terminal.</td>
-    <td width="33%" valign="top"><img src=".github/assets/sessions.jpg" alt="Saved sessions grouped into two folders"><br><b>Saved sessions</b><br>Keep SSH and serial sessions in folders, and double-click to connect.</td>
+    <td width="33%" valign="top"><img src=".github/assets/sessions.jpg" alt="Saved sessions grouped into two folders"><br><b>Saved sessions</b><br>Keep SSH, serial and local sessions in folders, and double-click to connect.</td>
     <td width="33%" valign="top"><img src=".github/assets/serial.jpg" alt="The serial session form with its advanced settings open"><br><b>Serial ports</b><br>Pick a port and baud rate, and set framing, flow control and line endings.</td>
   </tr>
 </table>
@@ -71,8 +71,8 @@ Saved sessions, tabbed terminals, SFTP and serial ports in one window, on Window
 
 ## Using OttrTerm
 
-1. **Add a session.** Click **+** in the sidebar, choose **SSH** or **Serial**, and fill in
-   the form. For a one-off connection, type `user@host[:port]` in **Quick connect** instead.
+1. **Add a session.** Click **+** in the sidebar, choose **SSH**, **Serial** or **Local**,
+   and fill in the form. For a one-off connection, type `user@host[:port]` in **Quick connect** instead.
 2. **Connect.** Double-click the session. The first time you connect to a server, OttrTerm
    shows its key and asks whether you trust it.
 3. **Work with files.** The **SFTP browser** tab shows the files of the session you're
@@ -129,8 +129,12 @@ and received text shown as is.
 
 Click **Local terminal** in the sidebar or on the start page, or type `local` in **Quick
 connect**. It opens your usual shell in your home folder: your login shell on macOS and
-Linux, and PowerShell on Windows. There is nothing to set up, so local terminals aren't
-saved as sessions, and the SFTP browser stays with your SSH sessions.
+Linux, and PowerShell on Windows. The SFTP browser is for SSH sessions only.
+
+To use another shell or folder, click **+** and choose **Local**. **Shell** takes a program
+and its arguments, such as `/opt/homebrew/bin/fish -l`, `wsl -d Ubuntu` or
+`C:\Program Files\Git\bin\bash.exe`. Put quotes around a path with spaces if arguments
+follow it. Save it to keep it in the sidebar with your other sessions.
 
 After `exit`, press **R** to start a new shell. Closing the tab ends the shell and the
 programs running in it.

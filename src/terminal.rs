@@ -23,7 +23,7 @@ use gpui::{
 };
 use parking_lot::Mutex;
 
-use crate::local;
+use crate::local::{self, LocalSettings};
 use crate::secrets;
 use crate::serial::{self, SerialSettings};
 use crate::sftp_panel::SftpPanel;
@@ -59,7 +59,7 @@ pub enum Target {
     Ssh,
     Serial(SerialSettings),
     /// A shell on this computer.
-    Local,
+    Local(LocalSettings),
 }
 
 #[derive(Clone, PartialEq)]
@@ -152,7 +152,8 @@ impl TerminalView {
     }
 
     /// What the tab is connected to and whether it still is, for the status bar:
-    /// `user@host:port`, or the serial port and its line settings.
+    /// `user@host:port`, or the serial port and its line settings,
+    /// or the local shell.
     pub fn status(&self) -> String {
         let (target, connected) = match &self.target {
             Target::Ssh => (
@@ -160,7 +161,7 @@ impl TerminalView {
                 "connected",
             ),
             Target::Serial(s) => (format!("{} · {}", s.port, s.summary()), "connected"),
-            Target::Local => ("Local terminal".to_string(), "running"),
+            Target::Local(s) => (s.summary(), "running"),
         };
         let state = match self.state {
             ConnState::Connecting => "connecting",
@@ -185,7 +186,7 @@ impl TerminalView {
         let connection = match &self.target {
             Target::Ssh => ssh::connect(self.params.clone()),
             Target::Serial(settings) => serial::connect(settings.clone()),
-            Target::Local => local::connect(self.params.cols, self.params.rows),
+            Target::Local(settings) => local::connect(settings, self.params.cols, self.params.rows),
         };
         *self.listener.commands.lock() = connection.commands;
         self.state = ConnState::Connecting;
@@ -302,7 +303,7 @@ impl TerminalView {
                     let why = match self.target {
                         Target::Ssh => "This server does not offer SFTP, so there is no file browser.",
                         Target::Serial(_) => "Serial connections have no file browser.",
-                        Target::Local => "The file browser is for SSH sessions.",
+                        Target::Local(_) => "The file browser is for SSH sessions.",
                     };
                     self.sftp.update(cx, |panel, cx| panel.unavailable(why, cx)).ok();
                 }
@@ -342,7 +343,7 @@ impl TerminalView {
                     None => self.print("\r\n\x1b[90mSession closed.\x1b[0m\r\n"),
                 }
                 let again = match self.target {
-                    Target::Local => "start a new shell",
+                    Target::Local(_) => "start a new shell",
                     _ => "reconnect",
                 };
                 self.print(&format!("\x1b[90mPress R to {again}.\x1b[0m\r\n"));

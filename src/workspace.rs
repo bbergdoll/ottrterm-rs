@@ -9,8 +9,9 @@ use gpui::{
     PathPromptOptions, Render, SharedString, Subscription, Window, div, prelude::*, px, rgba,
 };
 
-use crate::serial::SerialSettings;
 use crate::config::{SessionConfig, Store, clean_folder};
+use crate::local::LocalSettings;
+use crate::serial::SerialSettings;
 use crate::dialog::Dialog;
 use crate::secrets;
 use crate::session_form::{SessionForm, SessionFormEvent};
@@ -339,7 +340,7 @@ Its saved password, if any, is also removed from the {}.",
     fn forget_password(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(session) = self.store.sessions.get(index) else { return };
         let Some(account) = session.account() else {
-            return self.inform("Forget password", "Serial sessions have no password.", window, cx);
+            return self.inform("Forget password", "Only SSH sessions have a password.", window, cx);
         };
         let this = cx.entity().downgrade();
         self.confirm_danger(
@@ -620,27 +621,11 @@ Its saved password, if any, is also removed from the {}.",
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let target = match session.serial.clone() {
-            Some(settings) => Target::Serial(settings),
-            None => Target::Ssh,
+        let target = match (session.serial.clone(), session.local.clone()) {
+            (Some(settings), _) => Target::Serial(settings),
+            (_, Some(settings)) => Target::Local(settings),
+            _ => Target::Ssh,
         };
-        self.open_tab(session.display_name(), target, session, password, window, cx);
-    }
-
-    /// Opens a tab with a shell on this computer.
-    fn open_local(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_tab("Local terminal".into(), Target::Local, SessionConfig::default(), None, window, cx);
-    }
-
-    fn open_tab(
-        &mut self,
-        label: String,
-        target: Target,
-        session: SessionConfig,
-        password: Option<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
         let workspace = cx.entity().downgrade();
         let sftp = cx.new(|cx| SftpPanel::new(workspace.clone(), window, cx));
         let has_files = matches!(target, Target::Ssh);
@@ -658,7 +643,7 @@ Its saved password, if any, is also removed from the {}.",
         let sftp_weak = sftp.downgrade();
         let terminal = cx.new(|cx| {
             TerminalView::new(
-                label,
+                session.display_name(),
                 params,
                 target,
                 session.start_dir.clone(),
@@ -683,6 +668,15 @@ Its saved password, if any, is also removed from the {}.",
         }
         self.focus_active(window, cx);
         cx.notify();
+    }
+
+    /// Opens a tab with the user's shell, without saving a session.
+    fn open_local(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let session = SessionConfig {
+            local: Some(LocalSettings::default()),
+            ..Default::default()
+        };
+        self.open_connection(session, None, window, cx);
     }
 
     fn focus_active(&self, window: &mut Window, cx: &mut Context<Self>) {
