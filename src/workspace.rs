@@ -16,7 +16,7 @@ use crate::secrets;
 use crate::session_form::{SessionForm, SessionFormEvent};
 use crate::sftp_panel::SftpPanel;
 use crate::ssh::ConnectParams;
-use crate::terminal::{ConnState, TerminalView};
+use crate::terminal::{ConnState, Target, TerminalView};
 use crate::text_field::{TextField, TextFieldEvent};
 use crate::theme::{self, color};
 use crate::widgets::{button, file_icon, icon_button, icon_image, toolbar_separator};
@@ -567,6 +567,10 @@ Its saved password, if any, is also removed from the {}.",
     }
 
     fn quick_connect(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if text.eq_ignore_ascii_case("local") {
+            return self.open_local(window, cx);
+        }
+
         // "COM3", "/dev/ttyUSB0", optionally "@9600": a serial port.
         let (device, baud) = match text.rsplit_once('@') {
             Some((device, baud)) if baud.parse::<u32>().is_ok() => (device, baud.parse().ok()),
@@ -616,9 +620,30 @@ Its saved password, if any, is also removed from the {}.",
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let target = match session.serial.clone() {
+            Some(settings) => Target::Serial(settings),
+            None => Target::Ssh,
+        };
+        self.open_tab(session.display_name(), target, session, password, window, cx);
+    }
+
+    /// Opens a tab with a shell on this computer.
+    fn open_local(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_tab("Local terminal".into(), Target::Local, SessionConfig::default(), None, window, cx);
+    }
+
+    fn open_tab(
+        &mut self,
+        label: String,
+        target: Target,
+        session: SessionConfig,
+        password: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let workspace = cx.entity().downgrade();
         let sftp = cx.new(|cx| SftpPanel::new(workspace.clone(), window, cx));
-        let is_serial = session.serial.is_some();
+        let has_files = matches!(target, Target::Ssh);
         let params = ConnectParams {
             host: session.host.clone(),
             port: session.port,
@@ -633,9 +658,9 @@ Its saved password, if any, is also removed from the {}.",
         let sftp_weak = sftp.downgrade();
         let terminal = cx.new(|cx| {
             TerminalView::new(
-                session.display_name(),
+                label,
                 params,
-                session.serial.clone(),
+                target,
                 session.start_dir.clone(),
                 sftp_weak,
                 workspace,
@@ -653,7 +678,7 @@ Its saved password, if any, is also removed from the {}.",
             _subscriptions: subscriptions,
         });
         self.active = Some(self.tabs.len() - 1);
-        if !is_serial {
+        if has_files {
             self.sidebar = SidebarTab::Sftp;
         }
         self.focus_active(window, cx);
@@ -775,6 +800,9 @@ Its saved password, if any, is also removed from the {}.",
                         cx.listener(|this, _, window, cx| {
                             this.open_session_form(None, this.new_session_template(), true, window, cx)
                         }),
+                    ))
+                    .child(icon_button("sess-local", "terminal", "Local terminal", true).on_click(
+                        cx.listener(|this, _, window, cx| this.open_local(window, cx)),
                     ))
                     .child(icon_button("sess-new-folder", "folder-plus", "New folder", true).on_click(
                         cx.listener(|this, _, window, cx| this.new_folder(window, cx)),
@@ -1094,23 +1122,23 @@ Its saved password, if any, is also removed from the {}.",
                     .child("SSH terminal with a built-in SFTP browser"),
             )
             .child(
-                button("welcome-new", "New SSH session", true).on_click(cx.listener(|this, _, window, cx| {
-                    this.open_session_form(None, this.new_session_template(), true, window, cx)
-                })),
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(button("welcome-local", "Local terminal", false).on_click(
+                        cx.listener(|this, _, window, cx| this.open_local(window, cx)),
+                    ))
+                    .child(button("welcome-new", "New SSH session", true).on_click(
+                        cx.listener(|this, _, window, cx| {
+                            this.open_session_form(None, this.new_session_template(), true, window, cx)
+                        }),
+                    )),
             )
     }
 
     fn render_status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let text = match self.active.and_then(|i| self.tabs.get(i)) {
-            Some(tab) => {
-                let terminal = tab.terminal.read(cx);
-                let state = match terminal.state {
-                    ConnState::Connecting => "connecting",
-                    ConnState::Connected => "connected",
-                    ConnState::Closed => "disconnected",
-                };
-                format!("{} — {state}", terminal.target())
-            }
+            Some(tab) => tab.terminal.read(cx).status(),
             None => format!("{} saved session(s)", self.store.sessions.len()),
         };
         div()

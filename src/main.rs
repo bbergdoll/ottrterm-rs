@@ -5,6 +5,7 @@ mod assets;
 mod combo_box;
 mod config;
 mod dialog;
+mod local;
 #[cfg(test)]
 mod e2e_tests;
 mod secrets;

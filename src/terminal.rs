@@ -4,6 +4,7 @@
 use std::cell::Cell as StdCell;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use alacritty_terminal::event::{Event as TermEvent, EventListener};
 use alacritty_terminal::grid::{Dimensions, Scroll};
@@ -22,6 +23,7 @@ use gpui::{
 };
 use parking_lot::Mutex;
 
+use crate::local;
 use crate::secrets;
 use crate::serial::{self, SerialSettings};
 use crate::sftp_panel::SftpPanel;
@@ -51,6 +53,15 @@ impl EventListener for Listener {
     }
 }
 
+/// What a tab is connected to.
+pub enum Target {
+    /// The tab's [`ConnectParams`] say where.
+    Ssh,
+    Serial(SerialSettings),
+    /// A shell on this computer.
+    Local,
+}
+
 #[derive(Clone, PartialEq)]
 pub enum ConnState {
     Connecting,
@@ -67,9 +78,9 @@ pub struct TerminalView {
     term: Term<Listener>,
     parser: Processor,
     listener: Listener,
+    /// Only an SSH tab uses the login; every kind uses the size.
     pub params: ConnectParams,
-    /// Set for a serial-port tab, which then ignores `params`.
-    pub serial: Option<SerialSettings>,
+    target: Target,
     pub label: String,
     pub state: ConnState,
     sftp: WeakEntity<SftpPanel>,
@@ -96,7 +107,7 @@ impl TerminalView {
     pub fn new(
         label: String,
         params: ConnectParams,
-        serial: Option<SerialSettings>,
+        target: Target,
         start_dir: Option<String>,
         sftp: WeakEntity<SftpPanel>,
         workspace: WeakEntity<Workspace>,
@@ -123,7 +134,7 @@ impl TerminalView {
             parser: Processor::new(),
             listener,
             params,
-            serial,
+            target,
             label,
             state: ConnState::Connecting,
             sftp,
@@ -140,12 +151,23 @@ impl TerminalView {
         this
     }
 
+    /// What the tab is connected to and whether it still is, for the status bar:
     /// `user@host:port`, or the serial port and its line settings.
-    pub fn target(&self) -> String {
-        match &self.serial {
-            Some(s) => format!("{} · {}", s.port, s.summary()),
-            None => format!("{}@{}:{}", self.params.username, self.params.host, self.params.port),
-        }
+    pub fn status(&self) -> String {
+        let (target, connected) = match &self.target {
+            Target::Ssh => (
+                format!("{}@{}:{}", self.params.username, self.params.host, self.params.port),
+                "connected",
+            ),
+            Target::Serial(s) => (format!("{} · {}", s.port, s.summary()), "connected"),
+            Target::Local => ("Local terminal".to_string(), "running"),
+        };
+        let state = match self.state {
+            ConnState::Connecting => "connecting",
+            ConnState::Connected => connected,
+            ConnState::Closed => "disconnected",
+        };
+        format!("{target} — {state}")
     }
 
     pub fn title(&self) -> String {
@@ -160,9 +182,10 @@ impl TerminalView {
     fn connect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.params.cols = self.term.columns() as u32;
         self.params.rows = self.term.screen_lines() as u32;
-        let connection = match &self.serial {
-            Some(settings) => serial::connect(settings.clone()),
-            None => ssh::connect(self.params.clone()),
+        let connection = match &self.target {
+            Target::Ssh => ssh::connect(self.params.clone()),
+            Target::Serial(settings) => serial::connect(settings.clone()),
+            Target::Local => local::connect(self.params.cols, self.params.rows),
         };
         *self.listener.commands.lock() = connection.commands;
         self.state = ConnState::Connecting;
@@ -170,7 +193,14 @@ impl TerminalView {
 
         let events = connection.events;
         self._reader = Some(cx.spawn_in(window, async move |this, cx| {
+            let mut last_pause = Instant::now();
             while let Ok(event) = events.recv().await {
+                // Output can arrive as fast as it is handled. Let the window
+                // draw and take input now and then, or it would freeze.
+                if last_pause.elapsed() > Duration::from_millis(8) {
+                    cx.background_executor().timer(Duration::from_millis(1)).await;
+                    last_pause = Instant::now();
+                }
                 let alive = this.update_in(cx, |this, window, cx| {
                     this.handle_ssh_event(event, window, cx)
                 });
@@ -269,10 +299,10 @@ impl TerminalView {
                         .update(cx, |panel, cx| panel.attach(sftp, start_dir, cx))
                         .ok();
                 } else {
-                    let why = if self.serial.is_some() {
-                        "Serial connections have no file browser."
-                    } else {
-                        "This server does not offer SFTP, so there is no file browser."
+                    let why = match self.target {
+                        Target::Ssh => "This server does not offer SFTP, so there is no file browser.",
+                        Target::Serial(_) => "Serial connections have no file browser.",
+                        Target::Local => "The file browser is for SSH sessions.",
                     };
                     self.sftp.update(cx, |panel, cx| panel.unavailable(why, cx)).ok();
                 }
@@ -311,7 +341,11 @@ impl TerminalView {
                     Some(err) => self.print(&format!("\r\n\x1b[31m{err}\x1b[0m\r\n")),
                     None => self.print("\r\n\x1b[90mSession closed.\x1b[0m\r\n"),
                 }
-                self.print("\x1b[90mPress R to reconnect.\x1b[0m\r\n");
+                let again = match self.target {
+                    Target::Local => "start a new shell",
+                    _ => "reconnect",
+                };
+                self.print(&format!("\x1b[90mPress R to {again}.\x1b[0m\r\n"));
             }
         }
         cx.notify();
@@ -366,7 +400,7 @@ impl TerminalView {
 
     fn closed(&mut self, cx: &mut Context<Self>) {
         self.state = ConnState::Closed;
-        if self.serial.is_none() {
+        if matches!(self.target, Target::Ssh) {
             self.sftp.update(cx, |panel, cx| panel.detach(cx)).ok();
         }
         cx.emit(TerminalEvent::StateChanged);

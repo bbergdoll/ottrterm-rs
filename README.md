@@ -62,6 +62,7 @@ Saved sessions, tabbed terminals, SFTP and serial ports in one window, on Window
 </table>
 
 - **Tabbed terminals**: xterm-256color emulation from [Alacritty](https://alacritty.org)'s terminal engine.
+- **Local terminals**: a shell on your own computer, in a tab next to your servers.
 - **Quick connect**: type `user@host` or a serial port and go, without saving a session.
 - **SFTP transfers**: files and whole folders, with drag and drop, progress and cancel.
 - **Password, key and keyboard-interactive logins**, with optional password saving.
@@ -77,6 +78,8 @@ Saved sessions, tabbed terminals, SFTP and serial ports in one window, on Window
 3. **Work with files.** The **SFTP browser** tab shows the files of the session you're
    looking at. Drop files on it to upload them.
 4. **Reconnect.** If a connection closes, press **R** in its tab.
+
+For a shell on your own computer, click the **Local terminal** button beside **+**.
 
 <details>
 <summary><b>Working with remote files</b></summary>
@@ -118,6 +121,19 @@ ports too: `COM3`, or `/dev/ttyUSB0@9600` to set the baud rate.
 
 **Reset to defaults** goes back to 115200 baud, 8N1, no flow control, with Enter sending CR
 and received text shown as is.
+
+</details>
+
+<details>
+<summary><b>Using a local terminal</b></summary>
+
+Click **Local terminal** in the sidebar or on the start page, or type `local` in **Quick
+connect**. It opens your usual shell in your home folder: your login shell on macOS and
+Linux, and PowerShell on Windows. There is nothing to set up, so local terminals aren't
+saved as sessions, and the SFTP browser stays with your SSH sessions.
+
+After `exit`, press **R** to start a new shell. Closing the tab ends the shell and the
+programs running in it.
 
 </details>
 
