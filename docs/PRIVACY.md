@@ -20,8 +20,9 @@ To work, OttrTerm keeps a few things on your own device. They never leave it
 unless noted below.
 
 - **Saved sessions:** the host name, port, user name, private key file
-  location, start folder and display name of each SSH session you save. They
-  are stored in a settings file in your user profile.
+  location, start folder and display name of each SSH session you save, the
+  port and settings of each serial session, and the shell and start folder of
+  each local session. They are stored in a settings file in your user profile.
 - **Passwords:** only if you choose **Save password**. A saved password goes
   into your operating system's secure credential store (Windows Credential
   Manager, macOS Keychain, or the Secret Service on Linux), never into

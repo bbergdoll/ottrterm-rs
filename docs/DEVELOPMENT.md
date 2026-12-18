@@ -74,6 +74,7 @@ CI tests and builds Windows, Linux and macOS on every push to `main` and every p
 |---|---|
 | `src/ssh.rs` | russh connection on a background tokio runtime: auth, host keys, PTY shell, SFTP channel |
 | `src/serial.rs` | Serial port sessions: settings, finding ports, the connection |
+| `src/local.rs` | Local terminals: the user's shell in a pseudoterminal |
 | `src/sftp.rs` | Remote listing, recursive upload, download and delete, progress |
 | `src/terminal.rs` | Terminal emulation, keyboard and mouse handling, grid painting |
 | `src/sftp_panel.rs` | The SFTP browser UI |

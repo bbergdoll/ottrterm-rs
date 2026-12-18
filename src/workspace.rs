@@ -9,14 +9,15 @@ use gpui::{
     PathPromptOptions, Render, SharedString, Subscription, Window, div, prelude::*, px, rgba,
 };
 
-use crate::serial::SerialSettings;
 use crate::config::{SessionConfig, Store, clean_folder};
+use crate::local::LocalSettings;
+use crate::serial::SerialSettings;
 use crate::dialog::Dialog;
 use crate::secrets;
 use crate::session_form::{SessionForm, SessionFormEvent};
 use crate::sftp_panel::SftpPanel;
 use crate::ssh::ConnectParams;
-use crate::terminal::{ConnState, TerminalView};
+use crate::terminal::{ConnState, Target, TerminalView};
 use crate::text_field::{TextField, TextFieldEvent};
 use crate::theme::{self, color};
 use crate::widgets::{button, file_icon, icon_button, icon_image, toolbar_separator};
@@ -339,7 +340,7 @@ Its saved password, if any, is also removed from the {}.",
     fn forget_password(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(session) = self.store.sessions.get(index) else { return };
         let Some(account) = session.account() else {
-            return self.inform("Forget password", "Serial sessions have no password.", window, cx);
+            return self.inform("Forget password", "Only SSH sessions have a password.", window, cx);
         };
         let this = cx.entity().downgrade();
         self.confirm_danger(
@@ -567,6 +568,10 @@ Its saved password, if any, is also removed from the {}.",
     }
 
     fn quick_connect(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if text.eq_ignore_ascii_case("local") {
+            return self.open_local(window, cx);
+        }
+
         // "COM3", "/dev/ttyUSB0", optionally "@9600": a serial port.
         let (device, baud) = match text.rsplit_once('@') {
             Some((device, baud)) if baud.parse::<u32>().is_ok() => (device, baud.parse().ok()),
@@ -616,9 +621,14 @@ Its saved password, if any, is also removed from the {}.",
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let target = match (session.serial.clone(), session.local.clone()) {
+            (Some(settings), _) => Target::Serial(settings),
+            (_, Some(settings)) => Target::Local(settings),
+            _ => Target::Ssh,
+        };
         let workspace = cx.entity().downgrade();
         let sftp = cx.new(|cx| SftpPanel::new(workspace.clone(), window, cx));
-        let is_serial = session.serial.is_some();
+        let has_files = matches!(target, Target::Ssh);
         let params = ConnectParams {
             host: session.host.clone(),
             port: session.port,
@@ -635,7 +645,7 @@ Its saved password, if any, is also removed from the {}.",
             TerminalView::new(
                 session.display_name(),
                 params,
-                session.serial.clone(),
+                target,
                 session.start_dir.clone(),
                 sftp_weak,
                 workspace,
@@ -653,11 +663,20 @@ Its saved password, if any, is also removed from the {}.",
             _subscriptions: subscriptions,
         });
         self.active = Some(self.tabs.len() - 1);
-        if !is_serial {
+        if has_files {
             self.sidebar = SidebarTab::Sftp;
         }
         self.focus_active(window, cx);
         cx.notify();
+    }
+
+    /// Opens a tab with the user's shell, without saving a session.
+    fn open_local(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let session = SessionConfig {
+            local: Some(LocalSettings::default()),
+            ..Default::default()
+        };
+        self.open_connection(session, None, window, cx);
     }
 
     fn focus_active(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -775,6 +794,9 @@ Its saved password, if any, is also removed from the {}.",
                         cx.listener(|this, _, window, cx| {
                             this.open_session_form(None, this.new_session_template(), true, window, cx)
                         }),
+                    ))
+                    .child(icon_button("sess-local", "terminal", "Local terminal", true).on_click(
+                        cx.listener(|this, _, window, cx| this.open_local(window, cx)),
                     ))
                     .child(icon_button("sess-new-folder", "folder-plus", "New folder", true).on_click(
                         cx.listener(|this, _, window, cx| this.new_folder(window, cx)),
@@ -1094,23 +1116,23 @@ Its saved password, if any, is also removed from the {}.",
                     .child("SSH terminal with a built-in SFTP browser"),
             )
             .child(
-                button("welcome-new", "New SSH session", true).on_click(cx.listener(|this, _, window, cx| {
-                    this.open_session_form(None, this.new_session_template(), true, window, cx)
-                })),
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(button("welcome-local", "Local terminal", false).on_click(
+                        cx.listener(|this, _, window, cx| this.open_local(window, cx)),
+                    ))
+                    .child(button("welcome-new", "New SSH session", true).on_click(
+                        cx.listener(|this, _, window, cx| {
+                            this.open_session_form(None, this.new_session_template(), true, window, cx)
+                        }),
+                    )),
             )
     }
 
     fn render_status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let text = match self.active.and_then(|i| self.tabs.get(i)) {
-            Some(tab) => {
-                let terminal = tab.terminal.read(cx);
-                let state = match terminal.state {
-                    ConnState::Connecting => "connecting",
-                    ConnState::Connected => "connected",
-                    ConnState::Closed => "disconnected",
-                };
-                format!("{} — {state}", terminal.target())
-            }
+            Some(tab) => tab.terminal.read(cx).status(),
             None => format!("{} saved session(s)", self.store.sessions.len()),
         };
         div()
