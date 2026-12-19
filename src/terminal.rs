@@ -53,6 +53,36 @@ impl EventListener for Listener {
     }
 }
 
+/// Decides when the terminal stops handling the connection's events for a
+/// moment, so the window can draw. Only a run of events that come without a
+/// break counts: pausing after a wait would hold up the event that ended it,
+/// such as a login link the server is waiting on, and macOS can stretch a
+/// short pause a lot for an app in the background.
+#[derive(Default)]
+struct Pacer {
+    /// When the current run of events started, or the last pause in it.
+    busy_since: Option<Instant>,
+}
+
+impl Pacer {
+    const BUSY: Duration = Duration::from_millis(8);
+
+    /// There are no events waiting.
+    fn idle(&mut self) {
+        self.busy_since = None;
+    }
+
+    /// Called for each event; true when it is time for a pause.
+    fn should_pause(&mut self, now: Instant) -> bool {
+        let since = *self.busy_since.get_or_insert(now);
+        let pause = now.duration_since(since) > Self::BUSY;
+        if pause {
+            self.busy_since = Some(now);
+        }
+        pause
+    }
+}
+
 /// What a tab is connected to.
 pub enum Target {
     /// The tab's [`ConnectParams`] say where.
@@ -194,13 +224,23 @@ impl TerminalView {
 
         let events = connection.events;
         self._reader = Some(cx.spawn_in(window, async move |this, cx| {
-            let mut last_pause = Instant::now();
-            while let Ok(event) = events.recv().await {
+            let mut pacer = Pacer::default();
+            loop {
+                let event = match events.try_recv() {
+                    Ok(event) => event,
+                    Err(async_channel::TryRecvError::Closed) => break,
+                    Err(async_channel::TryRecvError::Empty) => {
+                        pacer.idle();
+                        match events.recv().await {
+                            Ok(event) => event,
+                            Err(_) => break,
+                        }
+                    }
+                };
                 // Output can arrive as fast as it is handled. Let the window
                 // draw and take input now and then, or it would freeze.
-                if last_pause.elapsed() > Duration::from_millis(8) {
+                if pacer.should_pause(Instant::now()) {
                     cx.background_executor().timer(Duration::from_millis(1)).await;
-                    last_pause = Instant::now();
                 }
                 let alive = this.update_in(cx, |this, window, cx| {
                     this.handle_ssh_event(event, window, cx)
@@ -968,6 +1008,23 @@ fn paint_snapshot(
 mod tests {
     use super::*;
     use gpui::Modifiers;
+
+    #[test]
+    fn pauses_only_during_a_run_of_events() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut pacer = Pacer::default();
+
+        // An event after a long wait, such as a login link, goes straight through.
+        pacer.idle();
+        assert!(!pacer.should_pause(at(5_000)));
+        pacer.idle();
+        assert!(!pacer.should_pause(at(9_000)));
+
+        // Events that keep coming get a pause every few milliseconds.
+        let paused: Vec<u64> = (1..=30).filter(|&ms| pacer.should_pause(at(9_000 + ms))).collect();
+        assert_eq!(paused, [9, 18, 27]);
+    }
 
     fn key(key: &str, key_char: Option<&str>, modifiers: Modifiers) -> Option<Vec<u8>> {
         let ks = Keystroke {
