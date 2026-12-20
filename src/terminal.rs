@@ -278,9 +278,9 @@ impl TerminalView {
                 {
                     self.workspace
                         .update(cx, |ws, cx| {
-                            // Either button leaves the login running: the server
+                            // Every button leaves the login running: the server
                             // is waiting for the page, not for this dialog.
-                            ws.ask(
+                            ws.ask_or_cancel(
                                 "Server login link",
                                 format!(
                                     "The server asks you to visit:\n\n{url}\n\n\
