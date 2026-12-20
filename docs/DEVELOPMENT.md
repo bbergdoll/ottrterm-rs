@@ -26,6 +26,35 @@ App icons for every platform are in `assets/app-icons/`.
 with your first code-signing identity; set `SIGN_IDENTITY` to choose one, or
 `SIGN_IDENTITY=-` for an ad-hoc signature.
 
+`scripts/dmg-macos.sh` then packages the app as a disk image, the form releases ship in. The
+image opens to a window with the app, an arrow and a shortcut to Applications to drag it
+onto:
+
+```sh
+scripts/dmg-macos.sh target/release/bundle/OttrTerm.app OttrTerm.dmg
+```
+
+Set `SIGN_IDENTITY` to sign the image too; without it the image is unsigned. To check the
+window, open the image in Finder.
+
+- **Window layout:** [dmgbuild](https://github.com/dmgbuild/dmgbuild) writes it, without
+  needing Finder. The script installs it into a temporary environment, pinned by hash in
+  `scripts/dmg-requirements.txt`. It needs Python 3.11 or newer, which macOS doesn't come
+  with: `brew install python`, or set `PYTHON` to one.
+- **Icon positions and window size:** `scripts/dmg-settings.py`. Finder counts the title bar
+  in the window's height, so the window is 32 points taller than the background.
+- **Background:** `assets/dmg/background.svg`. The icon positions in `dmg-settings.py` match
+  the plates and arrow drawn there. After changing it, render `background.png` and
+  `background@2x.png` again and commit them:
+
+  ```sh
+  cargo test dmg_background -- --ignored
+  ```
+
+`scripts/notarize-macos.sh` notarizes and staples an app or a disk image with Apple; it
+needs a notarization profile (see [RELEASING.md](RELEASING.md)). Releases notarize the app
+first, so the copy in Applications opens without a network connection, then the image.
+
 ### Windows
 
 The app icon and version details are built into `ottrterm-rs.exe` (see `build.rs`).

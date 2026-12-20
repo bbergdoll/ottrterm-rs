@@ -25,7 +25,7 @@ Nothing is published unless every platform builds. The release stops if:
 - GitHub's `main` has commits that are not here. Nothing is ever force-pushed, so don't
   merge on GitHub; bring contributions into `main` here instead;
 - a file, the tag, or a commit new to GitHub contains one of the `PRIVATE_HOSTS`;
-- the macOS app can't be signed and notarized.
+- the macOS app or its disk image can't be signed and notarized.
 
 Both workflows build with `scripts/ci/strip-build-paths.sh`, which keeps the runner's
 folders and user name out of the binaries, and fail if any are left.
@@ -55,7 +55,8 @@ Node.js 24 or later, and:
   `scripts/ci/install-linux-deps.sh` has installed the build libraries.
 - **Windows**: the Visual Studio C++ build tools, the Windows SDK, and Git for Windows.
 - **macOS**: Xcode with its Metal toolchain (`xcodebuild -downloadComponent MetalToolchain`).
-  For releases it also needs a **Developer ID Application** certificate in the login
+  For releases it also needs Python 3.11 or newer (`brew install python`), which lays out
+  the disk image's window, a **Developer ID Application** certificate in the login
   keychain, and a notarization profile:
 
   ```sh
