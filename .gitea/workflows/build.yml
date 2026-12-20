@@ -49,10 +49,12 @@ jobs:
           if (-not $dir) { throw "Git Bash not found; install Git for Windows" }
           [IO.File]::AppendAllText($env:GITHUB_PATH, "$dir\bin`n")
       - uses: dtolnay/rust-toolchain@stable
+      # Also keeps compiled dependencies on the runner between runs, so a run only
+      # rebuilds what changed. This replaces an uploaded cache: the runners are
+      # self-hosted and keep their disks.
       - name: Keep this machine's paths out of the binaries
         shell: bash
-        run: scripts/ci/strip-build-paths.sh flags
-      - uses: Swatinem/rust-cache@v2
+        run: scripts/ci/strip-build-paths.sh flags --persistent
       - name: Check the Metal toolchain
         if: runner.os == 'macOS'
         shell: bash
