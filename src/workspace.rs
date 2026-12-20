@@ -173,6 +173,38 @@ impl Workspace {
         self.confirm_inner(title.into(), message.into(), yes_label.into(), no, false, on_close, window, cx);
     }
 
+    /// Like `ask`, with a Cancel button before the other two. Cancel counts as
+    /// no, the same as the no button.
+    #[allow(clippy::too_many_arguments)]
+    pub fn ask_or_cancel(
+        &mut self,
+        title: impl Into<SharedString>,
+        message: impl Into<SharedString>,
+        yes_label: impl Into<SharedString>,
+        no_label: impl Into<SharedString>,
+        on_close: impl FnOnce(bool, &mut Window, &mut App) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (title, message, yes, no) = (title.into(), message.into(), yes_label.into(), no_label.into());
+        let dialog = cx.new(|cx| {
+            let mut dialog = Dialog::new(
+                title,
+                message,
+                None,
+                yes,
+                false,
+                Box::new(move |result, window, cx| on_close(result.is_some(), window, cx)),
+                window,
+                cx,
+            );
+            dialog.set_cancel_label(Some(no));
+            dialog.set_extra_cancel_label(Some("Cancel".into()));
+            dialog
+        });
+        self.show_modal(dialog, window, cx);
+    }
+
     /// A message with just an OK button.
     pub fn inform(
         &mut self,

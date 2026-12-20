@@ -21,6 +21,8 @@ pub struct Dialog {
     confirm_label: SharedString,
     /// `None` hides the cancel button (an informational dialog).
     cancel_label: Option<SharedString>,
+    /// A second button that also cancels, shown before the cancel button.
+    extra_cancel_label: Option<SharedString>,
     danger: bool,
     callback: Option<DialogCallback>,
 }
@@ -67,6 +69,7 @@ impl Dialog {
             input,
             confirm_label: confirm_label.into(),
             cancel_label: Some("Cancel".into()),
+            extra_cancel_label: None,
             danger,
             callback: Some(callback),
         };
@@ -76,6 +79,10 @@ impl Dialog {
 
     pub fn set_cancel_label(&mut self, label: Option<SharedString>) {
         self.cancel_label = label;
+    }
+
+    pub fn set_extra_cancel_label(&mut self, label: Option<SharedString>) {
+        self.extra_cancel_label = label;
     }
 
     fn finish(&mut self, confirmed: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -143,6 +150,11 @@ impl Render for Dialog {
                     .flex()
                     .justify_end()
                     .gap_2()
+                    .when_some(self.extra_cancel_label.clone(), |d, label| {
+                        d.child(button("dialog-cancel-extra", label, false).on_click(cx.listener(
+                            |this, _, window, cx| this.finish(false, window, cx),
+                        )))
+                    })
                     .when_some(self.cancel_label.clone(), |d, label| {
                         d.child(button("dialog-cancel", label, false).on_click(cx.listener(
                             |this, _, window, cx| this.finish(false, window, cx),
