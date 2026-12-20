@@ -22,7 +22,7 @@ Saved sessions, tabbed terminals, SFTP and serial ports in one window, on Window
 | System | File | To install |
 | --- | --- | --- |
 | **Windows** | `OttrTerm-…-windows-x64.exe` | Run it; there is nothing to install |
-| **macOS** (Apple silicon) | `OttrTerm-…-macos-arm64.zip` | Unzip it and move OttrTerm to Applications |
+| **macOS** (Apple silicon) | `OttrTerm-…-macos-arm64.dmg` | Open it and drag OttrTerm to Applications |
 | **Linux** | `OttrTerm-…-linux-x64.tar.gz` | Unpack it and run `./install.sh` |
 
 **[Get the latest release](https://github.com/bbergdoll/ottrterm-rs/releases/latest)** · [Build from source](docs/DEVELOPMENT.md)

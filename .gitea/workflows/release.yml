@@ -81,6 +81,20 @@ jobs:
             echo "::error::gpui needs Xcode's Metal toolchain on this runner. Install Xcode, then run: sudo xcode-select -s /Applications/Xcode.app && xcodebuild -downloadComponent MetalToolchain"
             exit 1
           fi
+      # The disk image's window layout is written by dmgbuild (scripts/dmg-macos.sh).
+      # Checked before building, so a missing Python fails in seconds.
+      - name: Check Python for the disk image
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          for p in python3 /opt/homebrew/bin/python3 /usr/local/bin/python3; do
+            if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
+              "$p" --version
+              exit 0
+            fi
+          done
+          echo "::error::The macOS disk image needs Python 3.11 or newer on this runner. Install it with: brew install python"
+          exit 1
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: scripts/ci/install-linux-deps.sh desktop-file-utils
@@ -141,6 +155,7 @@ jobs:
             echo "::error::No Developer ID Application certificate in this Mac's keychain. See docs/RELEASING.md."
             exit 1
           fi
+          echo "MAC_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
           SIGN_IDENTITY="$identity" scripts/bundle-macos.sh
       - name: Notarize the macOS app
         if: runner.os == 'macOS'
@@ -148,10 +163,20 @@ jobs:
         env:
           PROFILE: ${{ vars.NOTARY_PROFILE || 'tdmsee-notary' }}
         run: scripts/notarize-macos.sh target/release/bundle/OttrTerm.app "$PROFILE"
+      # The stapled app goes in a signed disk image, which is notarized too, so
+      # Gatekeeper accepts both the image and the app copied out of it.
       - name: Package for macOS
         if: runner.os == 'macOS'
         shell: bash
-        run: ditto -c -k --keepParent target/release/bundle/OttrTerm.app "dist/$NAME.zip"
+        run: |
+          SIGN_IDENTITY="$MAC_SIGN_IDENTITY" scripts/dmg-macos.sh \
+            target/release/bundle/OttrTerm.app "dist/$NAME.dmg"
+      - name: Notarize the disk image
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          PROFILE: ${{ vars.NOTARY_PROFILE || 'tdmsee-notary' }}
+        run: scripts/notarize-macos.sh "dist/$NAME.dmg" "$PROFILE"
 
       # v3: later versions refuse to run on servers other than github.com.
       - uses: actions/upload-artifact@v3
@@ -176,7 +201,7 @@ jobs:
           mkdir release-files/all
           mv release-files/release-*/* release-files/all/
           cd release-files/all
-          sha256sum "$name-linux-x64.tar.gz" "$name-macos-arm64.zip" \
+          sha256sum "$name-linux-x64.tar.gz" "$name-macos-arm64.dmg" \
             "$name-windows-x64.exe" > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Publish the release here
