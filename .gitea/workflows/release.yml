@@ -69,10 +69,11 @@ jobs:
           mkdir dist
           echo "NAME=OttrTerm-${GITHUB_REF_NAME#v}-${{ matrix.platform }}" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
+      # Releases build from scratch on purpose, with nothing kept from earlier runs,
+      # so this has no --persistent and there is no cache step.
       - name: Keep this machine's paths out of the binaries
         shell: bash
         run: scripts/ci/strip-build-paths.sh flags
-      - uses: Swatinem/rust-cache@v2
       - name: Check the Metal toolchain
         if: runner.os == 'macOS'
         shell: bash
