@@ -23,7 +23,11 @@ Saved sessions, tabbed terminals, SFTP and serial ports in one window, on Window
 | --- | --- | --- |
 | **Windows** | `OttrTerm-…-windows-x64.exe` | Run it; there is nothing to install |
 | **macOS** (Apple silicon) | `OttrTerm-…-macos-arm64.dmg` | Open it and drag OttrTerm to Applications |
-| **Linux** | `OttrTerm-…-linux-x64.tar.gz` | Unpack it and run `./install.sh` |
+| **Ubuntu** 26.04 or newer | `OttrTerm-…-linux-x64.deb` | `sudo apt install ./OttrTerm-*-linux-x64.deb` |
+| **Fedora** 44 or newer | `OttrTerm-…-linux-x64.rpm` | `sudo dnf install ./OttrTerm-*-linux-x64.rpm` |
+| **Other Linux** | `OttrTerm-…-linux-x64.tar.gz` | Unpack it and run `./install.sh` |
+
+The Linux files need glibc 2.43 or newer. On an older system, such as Debian 13, build from source.
 
 **[Get the latest release](https://github.com/bbergdoll/ottrterm-rs/releases/latest)** · [Build from source](docs/DEVELOPMENT.md)
 
@@ -210,8 +214,12 @@ log out and back in.
 <details>
 <summary><b>How do I remove it from Linux?</b></summary>
 
-Run `./install.sh --uninstall` from the folder you unpacked. The script installs for your
-user only; for everyone, run `sudo PREFIX=/usr/local ./install.sh`, and use the same
+If you installed the `.deb`, run `sudo apt remove ottrterm-rs`; for the `.rpm`, run
+`sudo dnf remove ottrterm-rs`.
+
+If you used the `.tar.gz`, run `./install.sh --uninstall` from the folder you unpacked. Do
+this before changing to a package, or the old copy stays in front of the new one. The script
+installs for your user only; for everyone, run `sudo PREFIX=/usr/local ./install.sh`, and use the same
 `PREFIX` to uninstall.
 
 </details>

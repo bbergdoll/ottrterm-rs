@@ -27,6 +27,10 @@ Nothing is published unless every platform builds. The release stops if:
 - a file, the tag, or a commit new to GitHub contains one of the `PRIVATE_HOSTS`;
 - the macOS app or its disk image can't be signed and notarized.
 
+The Linux files are a `.tar.gz`, a `.deb` and an `.rpm`, all with the same program. CI builds
+the packages on every push to `main` and every pull request too, so a packaging problem shows
+up before the tag. The packages are not signed; `SHA256SUMS.txt` covers them.
+
 Both workflows build with `scripts/ci/strip-build-paths.sh`, which keeps the runner's
 folders and user name out of the binaries, and fail if any are left.
 
@@ -52,7 +56,9 @@ Gitea runners in host mode, labelled `[self-hosted, Linux, X64]`,
 Node.js 24 or later, and:
 
 - **Linux** (Debian/Ubuntu): `curl`, `python3`, and passwordless `sudo` until
-  `scripts/ci/install-linux-deps.sh` has installed the build libraries.
+  `scripts/ci/install-linux-deps.sh` has installed the build libraries and `rpm`. The Linux
+  files only run on systems with a glibc at least as new as this runner's, so upgrading it
+  drops older distributions (see [DEVELOPMENT.md](DEVELOPMENT.md#linux)).
 - **Windows**: the Visual Studio C++ build tools, the Windows SDK, and Git for Windows.
 - **macOS**: Xcode with its Metal toolchain (`xcodebuild -downloadComponent MetalToolchain`).
   For releases it also needs Python 3.11 or newer (`brew install python`), which lays out

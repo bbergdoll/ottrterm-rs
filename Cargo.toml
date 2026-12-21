@@ -46,3 +46,46 @@ resvg = "=0.49.0"
 
 [build-dependencies]
 embed-resource = "3.0.12"
+
+# The .deb and .rpm, built by scripts/package-linux.sh. Both install what
+# scripts/install-linux.sh does, under /usr. The libraries the program links to are
+# found by scanning it; the ones it loads while running (Vulkan, or EGL without it,
+# and Wayland) have to be named here.
+[package.metadata.deb]
+section = "net"
+license-file = ["LICENSE", "0"]
+extended-description = """\
+Saved sessions, tabbed terminals, an SFTP file browser, local terminals and \
+serial ports in one window."""
+depends = "$auto, hicolor-icon-theme, libvulkan1, libwayland-client0"
+recommends = "libegl1, libwayland-egl1, mesa-vulkan-drivers | vulkan-icd, xdg-desktop-portal, xdg-utils"
+assets = [
+    ["target/release/ottrterm-rs", "usr/bin/", "755"],
+    ["assets/app-icons/linux/dev.ottrterm.OttrTerm.desktop", "usr/share/applications/", "644"],
+    ["assets/app-icons/linux/hicolor/**/*", "usr/share/icons/hicolor/", "644"],
+    ["README.md", "usr/share/doc/ottrterm-rs/", "644"],
+]
+
+[package.metadata.generate-rpm]
+assets = [
+    { source = "target/release/ottrterm-rs", dest = "/usr/bin/ottrterm-rs", mode = "755" },
+    { source = "assets/app-icons/linux/dev.ottrterm.OttrTerm.desktop", dest = "/usr/share/applications/dev.ottrterm.OttrTerm.desktop", mode = "644" },
+    { source = "assets/app-icons/linux/hicolor/*/apps/ottrterm-rs.*", dest = "/usr/share/icons/hicolor/", mode = "644" },
+    { source = "README.md", dest = "/usr/share/doc/ottrterm-rs/README.md", mode = "644", doc = true },
+    { source = "LICENSE", dest = "/usr/share/licenses/ottrterm-rs/LICENSE", mode = "644" },
+]
+# There are no install scripts, so no shell is needed.
+require-sh = false
+
+# Libraries are named by file, which every RPM distribution understands.
+[package.metadata.generate-rpm.requires]
+hicolor-icon-theme = "*"
+"libvulkan.so.1()(64bit)" = "*"
+"libwayland-client.so.0()(64bit)" = "*"
+
+[package.metadata.generate-rpm.recommends]
+"libEGL.so.1()(64bit)" = "*"
+"libwayland-egl.so.1()(64bit)" = "*"
+mesa-vulkan-drivers = "*"
+xdg-desktop-portal = "*"
+xdg-utils = "*"
