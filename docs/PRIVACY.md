@@ -1,6 +1,6 @@
 # OttrTerm Privacy Policy
 
-**Effective date:** October 18, 2026
+**Effective date:** December 17, 2026
 
 OttrTerm is an SSH terminal and SFTP file browser for Windows, macOS and Linux,
 made by Brant Bergdoll ("I", "me"). This policy explains what information

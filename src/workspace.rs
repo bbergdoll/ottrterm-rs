@@ -23,6 +23,7 @@ use crate::theme::{self, color};
 use crate::widgets::{button, file_icon, icon_button, icon_image, toolbar_separator};
 
 const SIDEBAR_WIDTH: f32 = 340.;
+const PRIVACY_POLICY_URL: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/blob/main/docs/PRIVACY.md");
 
 #[derive(Clone, Copy, PartialEq)]
 enum SidebarTab {
@@ -1180,7 +1181,21 @@ Its saved password, if any, is also removed from the {}.",
             .border_t_1()
             .border_color(color(theme::BORDER))
             .child(text)
-            .child(concat!("Select = copy · Right-click = paste · v", env!("CARGO_PKG_VERSION")))
+            .child(
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .gap_1()
+                    .child(concat!("Select = copy · Right-click = paste · v", env!("CARGO_PKG_VERSION"), " ·"))
+                    .child(
+                        div()
+                            .id("privacy-policy")
+                            .cursor_pointer()
+                            .hover(|s| s.text_color(color(theme::TEXT)).underline())
+                            .child("Privacy policy")
+                            .on_click(|_, _, cx| cx.open_url(PRIVACY_POLICY_URL)),
+                    ),
+            )
     }
 }
 
