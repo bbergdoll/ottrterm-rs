@@ -75,7 +75,29 @@ certificate's subject must be `CN=Brant Bergdoll`:
 Desktops show an app's icon only once it is installed with a menu entry. After
 `cargo build --release`, run `scripts/install-linux.sh` (per user, into `~/.local`), or
 `sudo PREFIX=/usr/local scripts/install-linux.sh` for everyone. Add `--uninstall` to remove
-it. The Linux download is a `.tar.gz` that includes the same script as `install.sh`.
+it. The `.tar.gz` download includes the same script as `install.sh`.
+
+`scripts/package-linux.sh` makes the `.deb` and `.rpm`, which install the same files under
+`/usr`. It runs on Debian or Ubuntu x64, after `cargo build --release`:
+
+```sh
+scripts/ci/install-linux-deps.sh rpm
+scripts/package-linux.sh --install-tools
+scripts/package-linux.sh target/packages/OttrTerm    # OttrTerm.deb and OttrTerm.rpm
+```
+
+- **Tools:** [cargo-deb](https://github.com/kornelski/cargo-deb) and
+  [cargo-generate-rpm](https://github.com/cat-in-136/cargo-generate-rpm). The script names
+  the versions it installs.
+- **Contents and dependencies:** `[package.metadata.deb]` and
+  `[package.metadata.generate-rpm]` in `Cargo.toml`. Libraries the program links to are found
+  by scanning it. Libraries it loads while running, such as Vulkan and Wayland's, are not, so
+  add those by hand to both sections.
+- **Checks:** the script fails if a package has a file missing or too many, or if the `.deb`
+  can't be installed on the system that built it. It doesn't install either one.
+- **Oldest system:** every Linux file needs a glibc at least as new as the one it was built
+  with. Building on Ubuntu 26.04 means glibc 2.43, so Ubuntu 26.04 or Fedora 44. When the
+  runner is upgraded, check this and update the README.
 
 ## Tests
 

@@ -98,7 +98,9 @@ jobs:
           exit 1
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
-        run: scripts/ci/install-linux-deps.sh desktop-file-utils
+        run: |
+          scripts/ci/install-linux-deps.sh desktop-file-utils rpm
+          scripts/package-linux.sh --install-tools
       - run: cargo build --release --locked
       - name: Check the binary has no paths from this machine
         shell: bash
@@ -138,6 +140,9 @@ jobs:
           test -f "$RUNNER_TEMP/prefix/share/icons/hicolor/256x256/apps/ottrterm-rs.png"
           desktop-file-validate "$RUNNER_TEMP/prefix/share/applications/dev.ottrterm.OttrTerm.desktop"
           mv "$d.tar.gz" "dist/$NAME.tar.gz"
+      - name: Package for Linux as .deb and .rpm
+        if: runner.os == 'Linux'
+        run: scripts/package-linux.sh "dist/$NAME"
 
       # Signed with the Developer ID certificate in the runner Mac's keychain, and
       # notarized with a profile saved there. A release is never published unsigned.
@@ -202,8 +207,8 @@ jobs:
           mkdir release-files/all
           mv release-files/release-*/* release-files/all/
           cd release-files/all
-          sha256sum "$name-linux-x64.tar.gz" "$name-macos-arm64.dmg" \
-            "$name-windows-x64.exe" > SHA256SUMS.txt
+          sha256sum "$name-linux-x64.deb" "$name-linux-x64.rpm" "$name-linux-x64.tar.gz" \
+            "$name-macos-arm64.dmg" "$name-windows-x64.exe" > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Publish the release here
         env:
